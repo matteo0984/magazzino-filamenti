@@ -1,0 +1,280 @@
+package it.magazzino.filamenti
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.util.Base64
+import androidx.exifinterface.media.ExifInterface
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import it.magazzino.filamenti.data.Archivio
+import it.magazzino.filamenti.data.BobinaInviata
+import it.magazzino.filamenti.data.ClientCloud
+import it.magazzino.filamenti.data.ClientGemini
+import it.magazzino.filamenti.data.Inventario
+import it.magazzino.filamenti.data.MATERIALI
+import it.magazzino.filamenti.data.ModuloBobina
+import it.magazzino.filamenti.data.normalizzaMateriale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.max
+
+data class StatoApp(
+    val inventario: Inventario? = null,
+    val inviate: List<BobinaInviata> = emptyList(),
+    val inAggiornamento: Boolean = false,
+    val ultimoErrore: String? = null,
+    val modulo: ModuloBobina = ModuloBobina(),
+    val fotoAnteprima: Bitmap? = null,
+    val inAnalisi: Boolean = false,
+    val inInvio: Boolean = false,
+    val notaGemini: String? = null,
+    val messaggio: String? = null,
+)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    val archivio = Archivio(app)
+    private val _stato = MutableStateFlow(StatoApp(inventario = archivio.inventario(), inviate = archivio.inviate))
+    val stato: StateFlow<StatoApp> = _stato.asStateFlow()
+    private var fotoPerInvio: String? = null  // JPEG ridotto in base64, salvato su Drive insieme alla bobina
+    private var numeroAuto = ""                // ultimo numero proposto in automatico
+
+    init {
+        nuovoModulo()
+        if (archivio.configurato) aggiorna()
+    }
+
+    fun messaggioMostrato() = _stato.update { it.copy(messaggio = null) }
+
+    // ------------------------------------------------------------- inventario
+    fun aggiorna() {
+        if (_stato.value.inAggiornamento) return
+        _stato.update { it.copy(inAggiornamento = true, ultimoErrore = null) }
+        viewModelScope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("leggi_inventario")
+                }
+                val inv = r.optJSONObject("inventario")
+                if (inv != null) archivio.inventarioJson = inv.toString()
+                aggiornaInviate(r)
+                _stato.update {
+                    it.copy(inventario = archivio.inventario(), inviate = archivio.inviate, inAggiornamento = false)
+                }
+                // numero ancora quello proposto in automatico: lo ricalcolo con l'inventario aggiornato
+                val m = _stato.value.modulo
+                if (m.numero.isBlank() || m.numero == numeroAuto) {
+                    numeroAuto = numeroProposto().toString()
+                    _stato.update { it.copy(modulo = m.copy(numero = numeroAuto)) }
+                }
+            } catch (e: Exception) {
+                _stato.update { it.copy(inAggiornamento = false, ultimoErrore = e.message ?: e.toString()) }
+            }
+        }
+    }
+
+    /** Segna sulle bobine inviate il numero assegnato dal PC (esiti) e toglie quelle vecchie gia' importate. */
+    private fun aggiornaInviate(r: JSONObject) {
+        val esiti = r.optJSONArray("esiti")
+        val assegnati = mutableMapOf<String, Int>()
+        if (esiti != null) for (i in 0 until esiti.length()) {
+            val e = esiti.getJSONObject(i)
+            if (e.has("numero_assegnato") && !e.isNull("numero_assegnato"))
+                assegnati[e.optString("id_telefono")] = e.optInt("numero_assegnato")
+        }
+        archivio.inviate = archivio.inviate.map { b ->
+            assegnati[b.idTelefono]?.let { b.copy(numeroAssegnato = it) } ?: b
+        }
+    }
+
+    /** Primo numero libero considerando anche le bobine inviate e non ancora importate dal PC. */
+    fun numeroProposto(): Int {
+        val s = _stato.value
+        val occupati = (s.inventario?.bobine?.map { it.numero } ?: emptyList()).toMutableSet()
+        s.inviate.filter { it.numeroAssegnato == null }.forEach { occupati.add(it.numeroProposto) }
+        var n = 1
+        while (n in occupati) n++
+        return n
+    }
+
+    // ---------------------------------------------------------- nuova bobina
+    fun nuovoModulo() {
+        fotoPerInvio = null
+        numeroAuto = numeroProposto().toString()
+        _stato.update {
+            it.copy(modulo = ModuloBobina(numero = numeroAuto), fotoAnteprima = null, notaGemini = null)
+        }
+    }
+
+    fun modifica(nuovo: ModuloBobina) = _stato.update { it.copy(modulo = nuovo) }
+
+    fun analizzaFoto(uri: Uri) {
+        _stato.update { it.copy(inAnalisi = true, notaGemini = null) }
+        viewModelScope.launch {
+            try {
+                val (anteprima, perGemini, perDrive) = withContext(Dispatchers.IO) { preparaFoto(uri) }
+                fotoPerInvio = perDrive
+                _stato.update { it.copy(fotoAnteprima = anteprima) }
+                val dati = withContext(Dispatchers.IO) {
+                    ClientGemini(archivio.chiaveGemini, archivio.modelloGemini).analizzaEtichetta(perGemini)
+                }
+                applicaGemini(dati)
+            } catch (e: Exception) {
+                _stato.update { it.copy(inAnalisi = false, notaGemini = "Analisi non riuscita: ${e.message}") }
+            }
+        }
+    }
+
+    private fun testo(o: JSONObject, k: String): String =
+        if (o.isNull(k)) "" else o.optString(k, "").trim().let { if (it == "null") "" else it }
+
+    private fun numero(o: JSONObject, k: String): String {
+        if (o.isNull(k)) return ""
+        val d = o.optDouble(k, Double.NaN)
+        if (d.isNaN()) return Regex("[0-9]+([.,][0-9]+)?").find(o.optString(k))?.value?.replace(",", ".") ?: ""
+        return if (d == Math.floor(d)) d.toLong().toString() else d.toString()
+    }
+
+    private fun applicaGemini(d: JSONObject) {
+        val m = _stato.value.modulo
+        val matEsatto = testo(d, "materiale_esatto")
+        var materiale = testo(d, "materiale").uppercase()
+        if (materiale !in MATERIALI) materiale = normalizzaMateriale("$materiale $matEsatto")
+        val variante = if (matEsatto.isNotBlank() && !matEsatto.equals(materiale, true)) matEsatto else ""
+        val hex = testo(d, "colore_hex").let { if (Regex("^#[0-9A-Fa-f]{6}$").matches(it)) it.uppercase() else m.coloreHex }
+        val affidabile = d.optBoolean("affidabile", true)
+        _stato.update {
+            it.copy(
+                inAnalisi = false,
+                modulo = m.copy(
+                    marca = testo(d, "marca").ifBlank { m.marca },
+                    materiale = materiale,
+                    variante = variante,
+                    coloreNome = testo(d, "colore_nome").ifBlank { m.coloreNome },
+                    coloreHex = hex,
+                    pesoNetto = numero(d, "peso_netto_g").ifBlank { m.pesoNetto },
+                    diametro = numero(d, "diametro_mm"),
+                    temperature = testo(d, "temperature"),
+                ),
+                notaGemini = if (affidabile) "Dati letti da Gemini: controllali prima di inviare"
+                else "Etichetta poco leggibile: Gemini ha dovuto indovinare, controlla bene i dati",
+            )
+        }
+    }
+
+    /** Anteprima, JPEG per Gemini (max 1600 px) e JPEG piccolo per Drive (max 800 px), ruotati secondo EXIF. */
+    private fun preparaFoto(uri: Uri): Triple<Bitmap, String, String> {
+        val cr = getApplication<Application>().contentResolver
+        val opz = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        cr.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, opz) }
+        var campione = 1
+        while (max(opz.outWidth, opz.outHeight) / (campione * 2) >= 1600) campione *= 2
+        var bmp = cr.openInputStream(uri).use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = campione })
+        } ?: throw ErroreFoto("Impossibile leggere la foto")
+        val gradi = runCatching {
+            cr.openInputStream(uri)!!.use {
+                when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            }
+        }.getOrDefault(0f)
+        if (gradi != 0f) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(gradi) }, true)
+        bmp = scala(bmp, 1600)
+        val piccola = scala(bmp, 800)
+        return Triple(bmp, base64(bmp, 85), base64(piccola, 70))
+    }
+
+    private fun scala(b: Bitmap, lato: Int): Bitmap {
+        val m = max(b.width, b.height)
+        if (m <= lato) return b
+        val f = lato.toFloat() / m
+        return Bitmap.createScaledBitmap(b, (b.width * f).toInt(), (b.height * f).toInt(), true)
+    }
+
+    private fun base64(b: Bitmap, qualita: Int): String {
+        val out = ByteArrayOutputStream()
+        b.compress(Bitmap.CompressFormat.JPEG, qualita, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    fun invia() {
+        val m = _stato.value.modulo
+        val num = m.numero.toIntOrNull()
+        if (num == null || num < 1) { _stato.update { it.copy(messaggio = "Numero bobina non valido") }; return }
+        if (m.marca.isBlank() && m.coloreNome.isBlank()) {
+            _stato.update { it.copy(messaggio = "Inserisci almeno marca o colore") }; return
+        }
+        _stato.update { it.copy(inInvio = true) }
+        val id = UUID.randomUUID().toString().replace("-", "").take(20)
+        val colore = listOf(m.coloreNome, m.variante).filter { it.isNotBlank() }.joinToString(" ")
+        val bobina = JSONObject()
+            .put("id_telefono", id).put("numero_proposto", num)
+            .put("marca", m.marca).put("materiale", m.materiale).put("colore_nome", colore)
+            .put("colore_hex", m.coloreHex)
+            .put("peso_netto_iniziale_g", m.pesoNetto.replace(",", ".").toDoubleOrNull() ?: 1000.0)
+            .put("peso_tara_g", m.tara.replace(",", ".").toDoubleOrNull() ?: 200.0)
+            .put("peso_lordo_g", m.pesoLordo.replace(",", ".").toDoubleOrNull() ?: JSONObject.NULL)
+            .put("costo_eur", m.costo.replace(",", ".").toDoubleOrNull() ?: 0.0)
+            .put("diametro_mm", m.diametro).put("temperature", m.temperature)
+        val dati = JSONObject().put("bobina", bobina)
+        fotoPerInvio?.let { dati.put("foto_jpeg_base64", it) }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("nuova_bobina", dati)
+                }
+                val descr = listOf(m.marca, m.materiale, colore).filter { it.isNotBlank() }.joinToString(" ")
+                val ora = SimpleDateFormat("dd/MM HH:mm", Locale.ITALY).format(Date())
+                archivio.inviate = archivio.inviate + BobinaInviata(id, num, descr, ora)
+                _stato.update {
+                    it.copy(inInvio = false, inviate = archivio.inviate,
+                        messaggio = "Bobina #%02d inviata: il PC la importera' al prossimo controllo (entro 1 minuto)".format(num))
+                }
+                nuovoModulo()
+            } catch (e: Exception) {
+                _stato.update { it.copy(inInvio = false, messaggio = "Invio non riuscito: ${e.message}") }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ impostazioni
+    fun salvaImpostazioni(url: String, codice: String, chiave: String, modello: String) {
+        archivio.urlScript = url
+        archivio.codiceSegreto = codice
+        archivio.chiaveGemini = chiave
+        archivio.modelloGemini = modello
+        _stato.update { it.copy(messaggio = "Impostazioni salvate") }
+        aggiorna()
+    }
+
+    fun provaConnessione() {
+        viewModelScope.launch {
+            val msg = try {
+                withContext(Dispatchers.IO) { ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("ping") }
+                "Connessione a Google Drive OK"
+            } catch (e: Exception) {
+                "Connessione non riuscita: ${e.message}"
+            }
+            _stato.update { it.copy(messaggio = msg) }
+        }
+    }
+}
+
+class ErroreFoto(msg: String) : Exception(msg)

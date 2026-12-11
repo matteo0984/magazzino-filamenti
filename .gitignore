@@ -1,0 +1,16 @@
+# Dati personali: non pubblicarli mai
+magazzino_filamenti.db
+magazzino_filamenti.db-*
+*.log
+
+# Eseguibili (vanno nella pagina Releases, non nel codice)
+*.exe
+*.apk
+*.spec
+build/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
