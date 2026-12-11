@@ -10,6 +10,7 @@ concorrente di popup_conferma.py e magazzino_app.py.
 """
 
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -170,16 +171,8 @@ def init_db() -> None:
             );
             """
         )
-        conn.execute(
-            """INSERT OR IGNORE INTO stampanti
-               (id, nome, tipo_api, ip_locale, utente, password_o_apikey, bobina_attiva_id)
-               VALUES ('CORE_ONE', 'Prusa CORE One+', 'PRUSALINK', '', 'maker', '', NULL)"""
-        )
-        conn.execute(
-            """INSERT OR IGNORE INTO stampanti
-               (id, nome, tipo_api, ip_locale, utente, password_o_apikey, bobina_attiva_id)
-               VALUES ('VORON_24', 'Voron 2.4', 'MOONRAKER', '', '', '', NULL)"""
-        )
+        # Le stampanti non sono piu' pre-caricate: l'utente le aggiunge dalla scheda
+        # Stampanti Live ("+ Aggiungi stampante"). Quelle gia' presenti restano.
 
 
 # ---------------------------------------------------------------------------
@@ -393,9 +386,56 @@ def scala_filamento(bobina_id: int, grammi: float) -> float:
 # ---------------------------------------------------------------------------
 # Stampanti
 # ---------------------------------------------------------------------------
+TIPI_STAMPANTE = {"PRUSALINK": "Prusa (PrusaLink)", "MOONRAKER": "Klipper (Moonraker)"}
+
+
 def get_stampanti() -> list:
+    """Stampanti nell'ordine in cui sono state aggiunte."""
     with connessione() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM stampanti ORDER BY id").fetchall()]
+        return [dict(r) for r in conn.execute("SELECT * FROM stampanti ORDER BY rowid").fetchall()]
+
+
+def _nuovo_id_stampante(conn, nome: str) -> str:
+    base = re.sub(r"[^A-Z0-9]+", "_", (nome or "").upper()).strip("_")[:20] or "STAMPANTE"
+    sid, n = base, 2
+    while conn.execute("SELECT 1 FROM stampanti WHERE id = ?", (sid,)).fetchone():
+        sid, n = f"{base}_{n}", n + 1
+    return sid
+
+
+def aggiungi_stampante(nome: str, tipo_api: str, ip_locale: str = "", utente: str = "",
+                       password_o_apikey: str = "") -> str:
+    """Crea una stampante e ne restituisce l'id (ricavato dal nome, es. 'PRUSA_MK4')."""
+    if tipo_api not in TIPI_STAMPANTE:
+        raise ValueError(f"Tipo stampante sconosciuto: {tipo_api}")
+    with connessione() as conn:
+        sid = _nuovo_id_stampante(conn, nome)
+        conn.execute(
+            """INSERT INTO stampanti (id, nome, tipo_api, ip_locale, utente, password_o_apikey, bobina_attiva_id)
+               VALUES (?, ?, ?, ?, ?, ?, NULL)""",
+            (sid, nome.strip(), tipo_api, ip_locale.strip(), utente.strip(), password_o_apikey.strip()),
+        )
+    return sid
+
+
+def modifica_stampante(stampante_id: str, nome: str, tipo_api: str, ip_locale: str, utente: str,
+                       password_o_apikey: str) -> None:
+    if tipo_api not in TIPI_STAMPANTE:
+        raise ValueError(f"Tipo stampante sconosciuto: {tipo_api}")
+    with connessione() as conn:
+        conn.execute(
+            """UPDATE stampanti SET nome = ?, tipo_api = ?, ip_locale = ?, utente = ?, password_o_apikey = ?
+               WHERE id = ?""",
+            (nome.strip(), tipo_api, ip_locale.strip(), utente.strip(), password_o_apikey.strip(), stampante_id),
+        )
+
+
+def elimina_stampante(stampante_id: str) -> None:
+    """Rimuove la stampante. Lo storico consumi resta; le prenotazioni in attesa vengono annullate."""
+    with connessione() as conn:
+        conn.execute("DELETE FROM stampanti WHERE id = ?", (stampante_id,))
+        conn.execute("UPDATE stampe_prenotate SET stato = 'INTERROTTA' WHERE stampante_id = ? AND stato = 'IN_ATTESA'",
+                     (stampante_id,))
 
 
 def get_stampante(stampante_id: str) -> dict:

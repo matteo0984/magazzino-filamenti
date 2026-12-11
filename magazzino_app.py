@@ -130,6 +130,26 @@ def crea_icona_occhio(barrato: bool = False, dim: int = 64) -> Image.Image:
     return img
 
 
+def crea_icona_ingranaggio(dim: int = 64, colore: str = "#DDDDDD") -> Image.Image:
+    """Icona ingranaggio (impostazioni stampante)."""
+    import math
+    scala = 4  # disegno in grande e riduco: bordi piu' puliti
+    g = dim * scala
+    img = Image.new("RGBA", (g, g), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    c = g / 2
+    r_est, r_int, denti = g * 0.46, g * 0.34, 8
+    punti = []
+    for i in range(denti * 4):
+        ang = 2 * math.pi * i / (denti * 4) - math.pi / (denti * 4)
+        r = r_est if (i % 4) in (1, 2) else r_int
+        punti.append((c + r * math.cos(ang), c + r * math.sin(ang)))
+    d.polygon(punti, fill=colore)
+    d.ellipse((c - g * 0.30, c - g * 0.30, c + g * 0.30, c + g * 0.30), fill=colore)
+    d.ellipse((c - g * 0.14, c - g * 0.14, c + g * 0.14, c + g * 0.14), fill=(0, 0, 0, 0))
+    return img.resize((dim, dim), Image.LANCZOS)
+
+
 # ---------------------------------------------------------------------------
 # Avvio automatico con Windows (chiave Run dell'utente, nessun permesso di amministratore)
 # ---------------------------------------------------------------------------
@@ -446,6 +466,17 @@ class Monitor(threading.Thread):
                         conn.execute("UPDATE stampe_prenotate SET bobina_id = ? WHERE id = ?",
                                      (bobina_id, job["prenotazione_id"]))
                 self.log(f"[{stampante_id}] Bobina del job in corso aggiornata manualmente")
+
+    def dimentica_stampante(self, stampante_id: str):
+        """Stampante eliminata: scarta il job in memoria (lo storico gia' registrato resta)."""
+        with self.lock:
+            self.jobs.pop(stampante_id, None)
+            self._ultimo_sync.pop(stampante_id, None)
+
+    def dimentica_cache(self, _stampante_id: str = None):
+        """IP o credenziali cambiate: riprova da capo l'autenticazione PrusaLink."""
+        with self.lock:
+            self.client["PRUSALINK"]._usa_apikey.clear()
 
     # -- ciclo ------------------------------------------------------------------
     def run(self):
@@ -993,6 +1024,175 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         self.on_salvata()
 
 
+class DialogStampante(ctk.CTkToplevel):
+    """Aggiunta o modifica di una stampante: nome, tipo (Prusa/Klipper), IP e credenziali.
+    on_fatto(azione, stampante_id) con azione "AGGIUNTA", "MODIFICATA" o "ELIMINATA"."""
+
+    def __init__(self, master, on_fatto, stampante: dict = None):
+        super().__init__(master, fg_color=COLORE_SFONDO)
+        self.on_fatto = on_fatto
+        self.st = stampante
+        self._esiti = queue.Queue()
+        self.title("Impostazioni stampante" if stampante else "Aggiungi stampante")
+        self.geometry("520x470")
+        self.resizable(False, False)
+        self.transient(master)
+        self.after(100, self._modale)
+
+        f = ctk.CTkFrame(self, fg_color=COLORE_SFONDO)
+        f.pack(fill="both", expand=True, padx=16, pady=12)
+        f.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(f, text=self.title(), font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=COLORE_ACCENTO).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+
+        ctk.CTkLabel(f, text="Nome").grid(row=1, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.ent_nome = ctk.CTkEntry(f, placeholder_text="es. Prusa CORE One+, Voron 2.4")
+        self.ent_nome.grid(row=1, column=1, columnspan=2, sticky="ew", pady=5)
+
+        ctk.CTkLabel(f, text="Tipo").grid(row=2, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.nomi_tipo = {v: k for k, v in db.TIPI_STAMPANTE.items()}
+        tipo = (stampante or {}).get("tipo_api") or "PRUSALINK"
+        self.var_tipo = ctk.StringVar(value=db.TIPI_STAMPANTE[tipo])
+        ctk.CTkSegmentedButton(f, values=list(db.TIPI_STAMPANTE.values()), variable=self.var_tipo,
+                               command=lambda _v: self._aggiorna_tipo(), selected_color=COLORE_ACCENTO,
+                               selected_hover_color=COLORE_ACCENTO_HOVER, height=32
+                               ).grid(row=2, column=1, columnspan=2, sticky="ew", pady=5)
+
+        ctk.CTkLabel(f, text="IP locale").grid(row=3, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.ent_ip = ctk.CTkEntry(f, placeholder_text="es. 192.168.1.50")
+        self.ent_ip.grid(row=3, column=1, columnspan=2, sticky="ew", pady=5)
+
+        self.lbl_utente = ctk.CTkLabel(f, text="Utente")
+        self.lbl_utente.grid(row=4, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.ent_utente = ctk.CTkEntry(f)
+        self.ent_utente.grid(row=4, column=1, columnspan=2, sticky="ew", pady=5)
+
+        self.lbl_pwd = ctk.CTkLabel(f, text="Password / API key")
+        self.lbl_pwd.grid(row=5, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.ent_pwd = ctk.CTkEntry(f, show="*")
+        self.ent_pwd.grid(row=5, column=1, sticky="ew", pady=5, padx=(0, 4))
+        MagazzinoApp._pulsante_occhio(f, self.ent_pwd).grid(row=5, column=2, pady=5)
+
+        self.lbl_aiuto = ctk.CTkLabel(f, text="", text_color=COLORE_TESTO_SEC, justify="left",
+                                      wraplength=470, anchor="w")
+        self.lbl_aiuto.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        self.lbl_test = ctk.CTkLabel(f, text="", justify="left", wraplength=470, anchor="w")
+        self.lbl_test.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+
+        if stampante:
+            self.ent_nome.insert(0, stampante.get("nome") or "")
+            self.ent_ip.insert(0, stampante.get("ip_locale") or "")
+            self.ent_utente.insert(0, stampante.get("utente") or "")
+            self.ent_pwd.insert(0, stampante.get("password_o_apikey") or "")
+        else:
+            self.ent_utente.insert(0, "maker")
+        self._aggiorna_tipo()
+
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=16, pady=(0, 14))
+        ctk.CTkButton(bar, text="Salva", width=100, fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
+                      command=self._salva).pack(side="right")
+        ctk.CTkButton(bar, text="Annulla", width=90, fg_color="#3A3A3A", hover_color="#4A4A4A",
+                      command=self.destroy).pack(side="right", padx=8)
+        ctk.CTkButton(bar, text="Testa connessione", width=140, fg_color=COLORE_CARD_2, hover_color="#444444",
+                      command=self._testa).pack(side="right")
+        if stampante:
+            ctk.CTkButton(bar, text="Elimina", width=80, fg_color="#5A1E1E", hover_color=COLORE_KO,
+                          command=self._elimina).pack(side="left")
+
+    def _modale(self):
+        try:
+            self.lift()
+            self.focus_force()
+            self.grab_set()
+        except Exception:
+            pass
+
+    def _tipo(self) -> str:
+        return self.nomi_tipo.get(self.var_tipo.get(), "PRUSALINK")
+
+    def _aggiorna_tipo(self):
+        if self._tipo() == "PRUSALINK":
+            self.lbl_utente.grid()
+            self.ent_utente.grid()
+            self.lbl_pwd.configure(text="Password / API key")
+            self.lbl_aiuto.configure(text="PrusaLink: utente e password si leggono sul display della stampante "
+                                          "in Impostazioni → Rete → PrusaLink (utente predefinito: maker).")
+        else:
+            self.lbl_utente.grid_remove()
+            self.ent_utente.grid_remove()
+            self.lbl_pwd.configure(text="API key (opzionale)")
+            self.lbl_aiuto.configure(text="Klipper/Moonraker: basta l'IP (o IP:porta se Moonraker non e' "
+                                          "sulla porta 80). L'API key serve solo se Moonraker la richiede.")
+
+    def _valori(self) -> dict:
+        tipo = self._tipo()
+        return {"nome": self.ent_nome.get().strip(), "tipo_api": tipo, "ip_locale": self.ent_ip.get().strip(),
+                "utente": self.ent_utente.get().strip() if tipo == "PRUSALINK" else "",
+                "password_o_apikey": self.ent_pwd.get().strip()}
+
+    def _salva(self):
+        v = self._valori()
+        if not v["nome"]:
+            messagebox.showerror("Stampante", "Inserisci un nome per la stampante.", parent=self)
+            return
+        try:
+            if self.st:
+                db.modifica_stampante(self.st["id"], **v)
+                sid, azione = self.st["id"], "MODIFICATA"
+            else:
+                sid, azione = db.aggiungi_stampante(**v), "AGGIUNTA"
+        except Exception as e:
+            log.exception("Errore salvataggio stampante")
+            messagebox.showerror("Stampante", f"Impossibile salvare:\n{e}", parent=self)
+            return
+        self.destroy()
+        self.on_fatto(azione, sid)
+
+    def _elimina(self):
+        if not messagebox.askyesno(
+                "Elimina stampante",
+                f"Eliminare la stampante '{self.st['nome']}'?\n\nLo storico dei consumi resta; "
+                "la stampante non verra' piu' monitorata.", parent=self):
+            return
+        db.elimina_stampante(self.st["id"])
+        self.destroy()
+        self.on_fatto("ELIMINATA", self.st["id"])
+
+    def _testa(self):
+        st = self._valori()
+        if not st["ip_locale"]:
+            self.lbl_test.configure(text="Inserisci l'IP della stampante.", text_color="#FFB74D")
+            return
+        self.lbl_test.configure(text=f"Test di {st['ip_locale']} in corso...", text_color=COLORE_TESTO_SEC)
+
+        def lavoro():
+            client = ClientPrusaLink() if st["tipo_api"] == "PRUSALINK" else ClientMoonraker()
+            try:
+                self._esiti.put(client.interroga(st))
+            except Exception as e:
+                self._esiti.put(_stato_vuoto(str(e)))
+
+        threading.Thread(target=lavoro, name="Test", daemon=True).start()
+        self.after(200, self._attendi_test)
+
+    def _attendi_test(self):
+        try:
+            s = self._esiti.get_nowait()
+        except queue.Empty:
+            if self.winfo_exists():
+                self.after(200, self._attendi_test)
+            return
+        if s["online"] and s["stato"] != "AUTH ERROR":
+            testo = f"Connessione OK — stato: {s['stato']}"
+            if s.get("nome_file"):
+                testo += f" — file: {s['nome_file']}"
+            self.lbl_test.configure(text=testo, text_color="#66BB6A")
+        else:
+            self.lbl_test.configure(text=f"Connessione fallita: {s.get('errore') or s['stato']}",
+                                    text_color="#E57373")
+
+
 def chiedi_numero(master, titolo, testo):
     d = ctk.CTkInputDialog(title=titolo, text=testo, button_fg_color=COLORE_ACCENTO,
                            button_hover_color=COLORE_ACCENTO_HOVER)
@@ -1014,19 +1214,27 @@ class CardStampante(ctk.CTkFrame):
         super().__init__(master, fg_color=COLORE_CARD, corner_radius=12)
         self.app = app
         self.sid = stampante["id"]
+        self.nome = stampante["nome"]
         self.mappa_bobine = {}
 
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.pack(fill="x", padx=14, pady=(12, 4))
         ctk.CTkLabel(top, text=stampante["nome"], font=ctk.CTkFont(size=18, weight="bold")).pack(side="left")
+        self._img_ingranaggio = ctk.CTkImage(crea_icona_ingranaggio(), size=(20, 20))
+        ctk.CTkButton(top, text="", image=self._img_ingranaggio, width=32, height=28,
+                      fg_color=COLORE_CARD_2, hover_color="#444444",
+                      command=lambda: app.apri_impostazioni_stampante(self.sid)).pack(side="right", padx=(8, 0))
         self.lbl_online = ctk.CTkLabel(top, text="● OFFLINE", text_color=COLORE_KO,
                                        font=ctk.CTkFont(size=13, weight="bold"))
         self.lbl_online.pack(side="right")
+        tipo = db.TIPI_STAMPANTE.get(stampante.get("tipo_api"), "")
+        ctk.CTkLabel(self, text=f"{tipo}  ·  {stampante.get('ip_locale') or 'IP non impostato'}",
+                     text_color=COLORE_TESTO_SEC, anchor="w", font=ctk.CTkFont(size=12)).pack(fill="x", padx=14)
 
         self.lbl_stato = ctk.CTkLabel(self, text="Stato: —", font=ctk.CTkFont(size=15, weight="bold"),
                                       text_color=COLORE_ACCENTO, anchor="w")
         self.lbl_stato.pack(fill="x", padx=14)
-        self.lbl_file = ctk.CTkLabel(self, text="File: —", anchor="w", wraplength=380, justify="left")
+        self.lbl_file = ctk.CTkLabel(self, text="File: —", anchor="w", wraplength=440, justify="left")
         self.lbl_file.pack(fill="x", padx=14, pady=(2, 6))
         self.progress = ctk.CTkProgressBar(self, progress_color=COLORE_ACCENTO, height=14)
         self.progress.set(0)
@@ -1058,7 +1266,7 @@ class CardStampante(ctk.CTkFrame):
         bid = self.mappa_bobine.get(etichetta)
         db.imposta_bobina_attiva(self.sid, bid)
         self.app.monitor.cambia_bobina_job(self.sid, bid)
-        self.app.aggiungi_log(f"[{self.sid}] Bobina attiva impostata: {etichetta}")
+        self.app.aggiungi_log(f"[{self.nome}] Bobina attiva impostata: {etichetta}")
 
     def aggiorna_stato(self, s: dict):
         if s["online"]:
@@ -1320,8 +1528,6 @@ class MagazzinoApp(ctk.CTk):
                         self.tray.notify(ev[2], ev[1])
                     except Exception:
                         pass
-                elif tipo == "test":
-                    self._mostra_esito_test(ev[1], ev[2])
         except queue.Empty:
             pass
         if not self._in_uscita:
@@ -1349,15 +1555,18 @@ class MagazzinoApp(ctk.CTk):
     # ------------------------------------------------------------ TAB 1: live
     def _costruisci_live(self):
         t = self.tab_live
-        t.grid_columnconfigure((0, 1), weight=1, uniform="c")
-        t.grid_rowconfigure(1, weight=1)
+        t.grid_columnconfigure(0, weight=1)
+        t.grid_rowconfigure(2, weight=1)
+        barra = ctk.CTkFrame(t, fg_color="transparent")
+        barra.grid(row=0, column=0, sticky="ew", padx=8, pady=(0, 0))
+        ctk.CTkButton(barra, text="+ Aggiungi stampante", height=32, fg_color=COLORE_ACCENTO,
+                      hover_color=COLORE_ACCENTO_HOVER, font=ctk.CTkFont(weight="bold"),
+                      command=lambda: self.apri_impostazioni_stampante(None)).pack(side="right")
         self.cards = {}
-        for i, st in enumerate(db.get_stampanti()):
-            card = CardStampante(t, self, st)
-            card.grid(row=0, column=i % 2, sticky="nsew", padx=8, pady=8)
-            self.cards[st["id"]] = card
+        self.area_cards = None
+        self._costruisci_cards()
         box = ctk.CTkFrame(t, fg_color=COLORE_CARD, corner_radius=12)
-        box.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=8, pady=8)
+        box.grid(row=2, column=0, sticky="nsew", padx=8, pady=8)
         testa = ctk.CTkFrame(box, fg_color="transparent")
         testa.pack(fill="x", padx=12, pady=(8, 2))
         ctk.CTkLabel(testa, text="Registro eventi", font=ctk.CTkFont(size=14, weight="bold")).pack(side="left")
@@ -1367,6 +1576,48 @@ class MagazzinoApp(ctk.CTk):
         self.txt_log = ctk.CTkTextbox(box, fg_color="#151515", font=ctk.CTkFont(family="Consolas", size=12))
         self.txt_log.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         self.txt_log.configure(state="disabled")
+
+    def _costruisci_cards(self):
+        """(Ri)crea le card delle stampanti, due per riga; oltre una riga l'area scorre."""
+        if self.area_cards is not None:
+            self.area_cards.destroy()
+        self.cards = {}
+        stampanti = db.get_stampanti()
+        if len(stampanti) > 2:
+            area = ctk.CTkScrollableFrame(self.tab_live, fg_color="transparent", height=390)
+        else:
+            area = ctk.CTkFrame(self.tab_live, fg_color="transparent")
+        area.grid(row=1, column=0, sticky="nsew")
+        area.grid_columnconfigure((0, 1), weight=1, uniform="c")
+        self.area_cards = area
+        if not stampanti:
+            ctk.CTkLabel(area, text="Nessuna stampante configurata.\nPremi \"+ Aggiungi stampante\" e scegli "
+                                    "se e' una Prusa (PrusaLink) o una stampante Klipper (Moonraker).",
+                         text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=14), justify="center"
+                         ).grid(row=0, column=0, columnspan=2, pady=40)
+            return
+        for i, st in enumerate(stampanti):
+            card = CardStampante(area, self, st)
+            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=8, pady=8)
+            self.cards[st["id"]] = card
+
+    def apri_impostazioni_stampante(self, stampante_id):
+        st = db.get_stampante(stampante_id) if stampante_id else None
+        DialogStampante(self, self._stampante_aggiornata, st)
+
+    def _stampante_aggiornata(self, azione: str, stampante_id: str):
+        st = db.get_stampante(stampante_id)
+        nome = st["nome"] if st else stampante_id
+        if azione == "ELIMINATA":
+            self.monitor.dimentica_stampante(stampante_id)
+            self.aggiungi_log(f"Stampante eliminata: {stampante_id}")
+        else:
+            if azione == "MODIFICATA":
+                self.monitor.dimentica_cache(stampante_id)
+            self.aggiungi_log(f"Stampante {'aggiunta' if azione == 'AGGIUNTA' else 'aggiornata'}: {nome} "
+                              f"({db.TIPI_STAMPANTE.get(st['tipo_api'], '')}, IP {st['ip_locale'] or 'vuoto'})")
+        self._costruisci_cards()
+        self.ricarica_tutto()
 
     def aggiungi_log(self, msg: str, registra: bool = True):
         if registra:
@@ -1508,12 +1759,9 @@ class MagazzinoApp(ctk.CTk):
         self.tab_storico = ctk.CTkScrollableFrame(t, fg_color=COLORE_SFONDO, height=120)
         self.tab_storico.pack(fill="both", expand=True, padx=8, pady=(0, 8))
 
-        imp = ctk.CTkFrame(t, fg_color="transparent")
-        imp.pack(fill="x", padx=4, pady=4)
-        imp.grid_columnconfigure((0, 1), weight=1, uniform="i")
-        self.form_imp = {}
-        for i, st in enumerate(db.get_stampanti()):
-            self._form_stampante(imp, st).grid(row=0, column=i % 2, sticky="nsew", padx=4)
+        ctk.CTkLabel(t, text="Le impostazioni delle stampanti (IP, utente, password) si aprono con l'icona "
+                              "dell'ingranaggio su ogni stampante nella scheda Stampanti Live.",
+                     text_color=COLORE_TESTO_SEC, anchor="w").pack(fill="x", padx=12, pady=(0, 2))
 
         self._costruisci_cloud(t)
 
@@ -1587,35 +1835,6 @@ class MagazzinoApp(ctk.CTk):
             messagebox.showerror("Avvio con Windows", f"Impossibile modificare l'avvio automatico:\n{e}",
                                  parent=self)
 
-    def _form_stampante(self, master, st):
-        f = ctk.CTkFrame(master, fg_color=COLORE_CARD, corner_radius=10)
-        f.grid_columnconfigure(1, weight=1)
-        api = "PrusaLink locale" if st["tipo_api"] == "PRUSALINK" else "Moonraker"
-        ctk.CTkLabel(f, text=f"{st['nome']}  ({api})", font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color=COLORE_ACCENTO).grid(row=0, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 4))
-        campi = {}
-        righe = [("IP locale", "ip_locale", "")]
-        if st["tipo_api"] == "PRUSALINK":
-            righe += [("Utente", "utente", ""), ("Password / API key", "password_o_apikey", "*")]
-        else:
-            righe += [("API key (opzionale)", "password_o_apikey", "*")]
-        for r, (etichetta, chiave, mask) in enumerate(righe, start=1):
-            ctk.CTkLabel(f, text=etichetta).grid(row=r, column=0, sticky="w", padx=10, pady=3)
-            e = ctk.CTkEntry(f, show=mask) if mask else ctk.CTkEntry(f)
-            e.insert(0, st.get(chiave) or "")
-            e.grid(row=r, column=1, sticky="ew", padx=(10, 4) if mask else 10, pady=3)
-            if mask:
-                self._pulsante_occhio(f, e).grid(row=r, column=2, padx=(0, 10), pady=3)
-            campi[chiave] = e
-        bar = ctk.CTkFrame(f, fg_color="transparent")
-        bar.grid(row=10, column=0, columnspan=3, sticky="e", padx=10, pady=(4, 10))
-        ctk.CTkButton(bar, text="Testa Connessione", width=140, fg_color=COLORE_CARD_2, hover_color="#444444",
-                      command=lambda: self._testa(st["id"], campi)).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(bar, text="Salva Impostazioni", width=140, fg_color=COLORE_ACCENTO,
-                      hover_color=COLORE_ACCENTO_HOVER, command=lambda: self._salva_imp(st, campi)).pack(side="right")
-        self.form_imp[st["id"]] = campi
-        return f
-
     @staticmethod
     def _pulsante_occhio(master, entry):
         """Pulsante con icona occhio che mostra/nasconde il testo di un campo password."""
@@ -1631,40 +1850,6 @@ class MagazzinoApp(ctk.CTk):
 
         btn.configure(command=alterna)
         return btn
-
-    @staticmethod
-    def _valori_form(st, campi):
-        return (campi["ip_locale"].get().strip(),
-                campi["utente"].get().strip() if "utente" in campi else (st.get("utente") or ""),
-                campi["password_o_apikey"].get().strip())
-
-    def _salva_imp(self, st, campi):
-        ip, utente, pwd = self._valori_form(st, campi)
-        db.aggiorna_impostazioni_stampante(st["id"], ip, utente, pwd)
-        self.aggiungi_log(f"Impostazioni {st['nome']} salvate (IP {ip or 'vuoto'})")
-        messagebox.showinfo("Impostazioni", f"Impostazioni di {st['nome']} salvate.", parent=self)
-
-    def _testa(self, sid, campi):
-        st = dict(db.get_stampante(sid))
-        st["ip_locale"], st["utente"], st["password_o_apikey"] = self._valori_form(st, campi)
-        self.aggiungi_log(f"Test connessione {st['nome']} su {st['ip_locale'] or '(IP vuoto)'}...")
-
-        def lavoro():
-            client = ClientPrusaLink() if st["tipo_api"] == "PRUSALINK" else ClientMoonraker()
-            self.coda.put(("test", st["nome"], client.interroga(st)))
-
-        threading.Thread(target=lavoro, name="Test", daemon=True).start()
-
-    def _mostra_esito_test(self, nome, s):
-        if s["online"] and s["stato"] != "AUTH ERROR":
-            testo = f"{nome}: connessione OK\nStato: {s['stato']}"
-            if s["nome_file"]:
-                testo += f"\nFile: {s['nome_file']}"
-            self.aggiungi_log(f"Test {nome}: OK ({s['stato']})")
-            messagebox.showinfo("Testa Connessione", testo, parent=self)
-        else:
-            self.aggiungi_log(f"Test {nome}: FALLITO ({s.get('errore')})")
-            messagebox.showerror("Testa Connessione", f"{nome}: connessione fallita\n{s.get('errore')}", parent=self)
 
     def aggiorna_storico(self):
         if not hasattr(self, "tab_storico"):

@@ -7,7 +7,7 @@ parte dice dove trovare i dati che servono.
 |---|---|---|---|
 | [1. Programma per Windows](#1-programma-per-windows) | Magazzino sul PC | Sì | 2 min |
 | [2. Stampanti in rete locale](#2-stampanti-in-rete-locale) | Scalare i grammi a fine stampa | Consigliata | 5 min |
-| [3. PrusaSlicer](#3-prusaslicer) | Controllo prima di inviare la stampa | Consigliata | 3 min |
+| [3. PrusaSlicer o OrcaSlicer](#3-prusaslicer-o-orcaslicer) | Controllo prima di inviare la stampa | Consigliata | 3 min |
 | [4. Codice segreto](#4-codice-segreto) | Proteggere lo script Google | Per l'app Android | 1 min |
 | [5. Script su Google Drive](#5-script-su-google-drive-apps-script) | Collegare PC e telefono | Per l'app Android | 5 min |
 | [6. Chiave Gemini](#6-chiave-gemini-gratuita) | Lettura automatica delle etichette | Per l'app Android | 2 min |
@@ -23,7 +23,7 @@ In fondo trovi [a cosa serve ogni parametro](#a-cosa-serve-ogni-parametro) e la
 1. Scarica `MagazzinoFilamenti.exe` dalla pagina **Releases**.
 2. Crea una cartella fissa, per esempio `C:\MagazzinoFilamenti\`, e mettici dentro l'.exe.
    - Il database (`magazzino_filamenti.db`) e i log vengono creati in questa cartella. Non spostarla dopo aver
-     configurato PrusaSlicer.
+     configurato lo slicer.
    - Per un backup del magazzino basta copiare `magazzino_filamenti.db`, a programma chiuso.
 3. Fai doppio clic sull'.exe.
    - Windows potrebbe mostrare "Windows ha protetto il PC", perché l'.exe non è firmato digitalmente. Clicca
@@ -45,64 +45,88 @@ libero: scrivilo col pennarello sulla flangia della bobina.
 
 ## 2. Stampanti in rete locale
 
-Il programma chiede lo stato alle stampanti direttamente sulla rete di casa. Le impostazioni si trovano nella
-scheda **Storico & Impostazioni**.
+Il programma chiede lo stato alle stampanti direttamente sulla rete di casa. Puoi aggiungere quante stampanti vuoi,
+Prusa o Klipper.
 
-### Prusa (PrusaLink): CORE One / CORE One+ e simili
+1. Nella scheda **Stampanti Live** premi **+ Aggiungi stampante**.
+2. Scrivi un **nome** a piacere. Conviene che contenga il modello (es. `Prusa CORE One+`, `Prusa MK4S`,
+   `Voron 2.4`): così il controllo prima dell'invio preseleziona da solo la stampante giusta.
+3. Scegli il **tipo**: **Prusa (PrusaLink)** oppure **Klipper (Moonraker)**.
+4. Compila i campi (vedi le tabelle sotto), premi **Testa connessione** e poi **Salva**.
+
+Ogni stampante compare come una scheda. Per cambiare IP o password, o per eliminarla, usa l'icona
+dell'**ingranaggio** sulla sua scheda. Se elimini una stampante, il suo storico consumi resta.
+
+### Prusa (PrusaLink): CORE One, MK4, XL, MINI e simili
 
 | Campo | Dove lo trovi |
 |---|---|
 | **IP locale** | Display della stampante: *Impostazioni → Rete* (es. `192.168.1.50`). |
 | **Utente** | Di solito `maker`. È nella stessa schermata di PrusaLink. |
-| **Password / API key** | Display: *Impostazioni → Rete → PrusaLink*, voce "Password". |
+| **Password / API key** | Display: *Impostazioni → Rete → PrusaLink*, voce "Password". Con l'icona dell'occhio la vedi in chiaro. |
 
 PrusaLink resta attivo anche quando la stampa parte da Prusa Connect.
 
-### Voron / Klipper (Moonraker)
+### Klipper (Moonraker): Voron e qualsiasi stampante Klipper
 
 | Campo | Dove lo trovi |
 |---|---|
 | **IP locale** | L'indirizzo con cui apri Mainsail o Fluidd nel browser (es. `192.168.1.60`). Se Moonraker non è sulla porta 80, aggiungi `:7125`. |
 | **API key (opzionale)** | Serve solo se Moonraker richiede l'autenticazione. Lasciala vuota se apri Mainsail/Fluidd senza password. |
 
-Dopo ogni stampante premi **Salva Impostazioni**, poi **Testa Connessione**.
-
 > Conviene assegnare alle stampanti un **IP fisso** (prenotazione DHCP sul router), così l'indirizzo non cambia.
 
 ### Cosa viene scalato e quando
 
-- **Stampa inviata da PrusaSlicer e confermata:** a fine stampa viene scalata in automatico dalla bobina scelta.
+- **Stampa inviata dallo slicer e confermata:** a fine stampa viene scalata in automatico dalla bobina scelta.
 - **Stampa avviata dal display della stampante, a PC acceso:** a fine stampa compare la pagina
   **"Stampa rilevata"** per scegliere la bobina.
-- **Stampa fatta a PC spento:**
-  - Voron/Moonraker: recuperate tutte, perché Moonraker conserva lo storico.
+- **Stampa fatta a PC spento o con il programma chiuso:**
+  - Klipper/Moonraker: recuperate tutte, perché Moonraker conserva lo storico.
   - Prusa/PrusaLink: recuperata solo l'ultima, se la stampante mostra ancora la schermata di fine stampa.
 
 ---
 
-## 3. PrusaSlicer
+## 3. PrusaSlicer o OrcaSlicer
 
-PrusaSlicer, prima di inviare o salvare il file, può eseguire uno **script di post-elaborazione**. Lì inseriamo il
-programma: PrusaSlicer aspetta la tua conferma prima di inviare il file.
+Il monitoraggio delle stampanti funziona con **qualsiasi slicer**: il programma legge lo stato dalle stampanti, non
+dallo slicer. I grammi vengono letti sia dai file di PrusaSlicer sia da quelli di OrcaSlicer (`.gcode` e
+`.bgcode`).
 
-1. In PrusaSlicer attiva la modalità **Esperto** (in alto a destra).
-2. Apri **Impostazioni di stampa → Opzioni di uscita → Script di post-elaborazione**.
-3. Scrivi il percorso dell'.exe **tra virgolette, seguito da punto e virgola**:
-   ```
-   "C:\MagazzinoFilamenti\MagazzinoFilamenti.exe";
-   ```
-   Se usi Python al posto dell'.exe:
-   ```
-   "C:\percorso\di\pythonw.exe" "C:\percorso\del\progetto\popup_conferma.py";
-   ```
-4. Salva il preset con il dischetto. I preset di sistema (con il lucchetto) non si possono sovrascrivere: salvalo
+Per avere anche il **controllo prima dell'invio**, lo slicer deve eseguire il programma come **script di
+post-elaborazione**: lo slicer aspetta la tua conferma prima di inviare il file. Il percorso va scritto **tra
+virgolette, seguito da punto e virgola**:
+```
+"C:\MagazzinoFilamenti\MagazzinoFilamenti.exe";
+```
+Se usi Python al posto dell'.exe:
+```
+"C:\percorso\di\pythonw.exe" "C:\percorso\del\progetto\popup_conferma.py";
+```
+
+### PrusaSlicer
+
+1. Attiva la modalità **Esperto** (in alto a destra).
+2. Apri **Impostazioni di stampa → Opzioni di uscita → Script di post-elaborazione** e incolla la riga sopra.
+3. Salva il preset con il dischetto. I preset di sistema (con il lucchetto) non si possono sovrascrivere: salvalo
    con un nome nuovo, per esempio `0.20mm BALANCED - Magazzino`.
-5. Ripeti per ogni preset di stampa che usi.
+4. Ripeti per ogni preset di stampa che usi.
 
-**Cosa succede quando premi "Invia a Prusa Connect" o "Esporta G-code":**
+### OrcaSlicer
+
+1. Nella scheda del **processo** (impostazioni di stampa) attiva la modalità **Avanzata/Esperto** se la voce non
+   compare.
+2. Apri **Altro → Script di post-elaborazione** (in inglese *Others → Post-processing Scripts*) e incolla la riga
+   sopra.
+3. Salva il profilo di processo con un nome tuo e ripeti per ogni profilo che usi.
+
+Senza lo script la stampa viene comunque rilevata: a fine stampa compare la pagina **"Stampa rilevata"** e scegli
+lì la bobina usata.
+
+**Cosa succede quando invii o esporti il file (es. "Invia a Prusa Connect", "Esporta G-code"):**
 1. Si apre la finestra del programma con grammi richiesti, stampante, bobina montata e semaforo verde/rosso.
 2. Scegli una delle tre azioni:
-   - **Conferma e Invia a Connect:** il programma registra la stampa e PrusaSlicer invia il file.
+   - **Conferma e Invia a Connect:** il programma registra la stampa e lo slicer invia il file.
    - **Annulla Invio:** il file **non** viene inviato.
    - **Salta controllo:** il file viene inviato senza registrare nulla.
 
@@ -254,10 +278,10 @@ numero è stato occupato, il PC assegna il primo libero e il telefono ti mostra 
 
 | Parametro | Dove si inserisce | A cosa serve |
 |---|---|---|
-| **IP locale stampante** | PC → Storico & Impostazioni | Indirizzo per leggere lo stato della stampante in rete locale. |
-| **Utente / Password PrusaLink** | PC → Storico & Impostazioni | Accesso a PrusaLink, che è protetto da password. |
-| **API key Moonraker** | PC → Storico & Impostazioni | Solo se Moonraker richiede l'autenticazione. |
-| **Script di post-elaborazione** | PrusaSlicer → Opzioni di uscita | Fa aprire il controllo grammi/bobina prima di ogni invio. |
+| **IP locale stampante** | PC → Stampanti Live → ingranaggio | Indirizzo per leggere lo stato della stampante in rete locale. |
+| **Utente / Password PrusaLink** | PC → Stampanti Live → ingranaggio | Accesso a PrusaLink, che è protetto da password. |
+| **API key Moonraker** | PC → Stampanti Live → ingranaggio | Solo se Moonraker richiede l'autenticazione. |
+| **Script di post-elaborazione** | PrusaSlicer → Opzioni di uscita; OrcaSlicer → Processo → Altro | Fa aprire il controllo grammi/bobina prima di ogni invio. |
 | **CODICE_SEGRETO** | Script Google, PC e telefono (uguale in tutti e tre) | Password che protegge lo script: senza, nessuno può leggere o scrivere i tuoi dati. |
 | **URL App web (/exec)** | PC e telefono | Indirizzo dello script sul tuo account: è il punto d'incontro tra PC e telefono. |
 | **Chiave API Gemini** | Solo telefono | Permette all'app di usare Gemini per leggere le etichette, a tuo nome e gratis. |
@@ -283,8 +307,8 @@ Nessuno di questi parametri è scritto nel codice del programma.
 | L'app dice **limite raggiunto** (errore 429) | Hai superato il limite gratuito al minuto o al giorno. Riprova più tardi. |
 | L'app dice **modello non trovato** (errore 404) | Google ha rinominato il modello. Su aistudio.google.com guarda i nomi disponibili (es. `gemini-2.5-flash`) e inseriscilo nel campo **Modello**. |
 | La bobina inviata dal telefono **non arriva sul PC** | Il programma PC deve essere acceso con URL e codice configurati. Controlla lo stato nella sezione App Android, oppure premi **Sincronizza ora**. |
-| **Testa Connessione** fallisce sulla stampante | Controlla l'IP (sul display della stampante) e che PC e stampante siano sulla stessa rete. Per PrusaLink controlla utente e password. |
-| PrusaSlicer non apre il controllo | Controlla lo script di post-elaborazione: percorso **tra virgolette** e **punto e virgola** finale. Verifica di usare il preset in cui l'hai salvato. |
+| **Testa connessione** fallisce sulla stampante | Controlla l'IP (sul display della stampante) e che PC e stampante siano sulla stessa rete. Per PrusaLink controlla utente e password. |
+| Lo slicer non apre il controllo | Controlla lo script di post-elaborazione: percorso **tra virgolette** e **punto e virgola** finale. Verifica di usare il preset/profilo in cui l'hai salvato. |
 | Grammi a **0** su una stampa | Il programma non è riuscito a leggere il file dalla stampante. Correggi dallo **Storico** con **Rettifica / Annulla**. |
 
 Se qualcosa non funziona, i file `magazzino_app.log` e `popup_conferma.log` accanto all'.exe dicono cosa è

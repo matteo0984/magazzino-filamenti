@@ -57,18 +57,33 @@ def _somma_grammi(valore: str) -> float:
     return round(totale, 2)
 
 
-def _rileva_stampante(meta: dict):
+def _profilo_compatto(meta: dict) -> str:
+    """Nomi del profilo stampante usato in PrusaSlicer, in minuscolo e senza separatori."""
     campi = " ".join(
         str(meta.get(k, "")) for k in (
             "printer_model", "printer_settings_id", "printer_notes", "printer_vendor",
             "inherits", "physical_printer_settings_id",
         )
     ).lower()
-    compatto = re.sub(r"[^a-z0-9]", "", campi)
+    return re.sub(r"[^a-z0-9]", "", campi)
+
+
+def _rileva_stampante(meta: dict):
+    compatto = _profilo_compatto(meta)
     if "voron" in compatto:
         return "VORON_24"
     if "coreone" in compatto:
         return "CORE_ONE"
+    return None
+
+
+def _rileva_tipo(meta: dict):
+    """Tipo di stampante dedotto dal profilo: "PRUSALINK" (Prusa), "MOONRAKER" (Klipper) o None."""
+    compatto = _profilo_compatto(meta)
+    if any(k in compatto for k in ("voron", "klipper", "moonraker")):
+        return "MOONRAKER"
+    if meta.get("printer_model") or "prusa" in compatto:
+        return "PRUSALINK"
     return None
 
 
@@ -264,6 +279,8 @@ def analizza_file_stampa(percorso_file: str) -> dict:
         or ""
     )
     risultato["stampante_rilevata"] = _rileva_stampante(meta)
+    risultato["profilo_stampante"] = _profilo_compatto(meta)
+    risultato["tipo_rilevato"] = _rileva_tipo(meta)
     return risultato
 
 

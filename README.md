@@ -2,15 +2,17 @@
 
 Gestione del magazzino delle bobine di filamento per stampa 3D, in due parti:
 
-- un **programma per Windows** che si integra con **PrusaSlicer** e segue le stampanti sulla rete di casa;
+- un **programma per Windows** che si integra con **PrusaSlicer** o **OrcaSlicer** e segue le stampanti sulla
+  rete di casa;
 - un'**app Android** che fotografa l'etichetta delle bobine nuove e, con l'intelligenza artificiale **Gemini**,
   ne legge marca, materiale, colore e peso.
 
 PC e telefono si scambiano i dati attraverso una cartella del **tuo** Google Drive, quindi il telefono funziona
 anche fuori casa, con i dati mobili.
 
-> Progetto nato per una **Prusa CORE One+** (PrusaLink) e una **Voron 2.4** (Klipper/Moonraker). Altre stampanti
-> con PrusaLink o Moonraker dovrebbero funzionare allo stesso modo, ma non sono state provate.
+> Progetto nato per una **Prusa CORE One+** (PrusaLink) e una **Voron 2.4** (Klipper/Moonraker). Puoi aggiungere
+> quante stampanti vuoi, di tipo **Prusa (PrusaLink)** o **Klipper (Moonraker)**; modelli diversi da questi due
+> dovrebbero funzionare allo stesso modo, ma non sono stati provati.
 
 ---
 
@@ -21,11 +23,13 @@ anche fuori casa, con i dati mobili.
   materiale, colore, peso residuo, tara e data dell'ultima essiccazione.
   - Quando una bobina finisce, il suo numero torna libero per la prossima.
   - **Ricalibra Bilancia:** pesi la bobina e il programma sottrae la tara.
-- **Controllo prima di stampare:** quando in PrusaSlicer premi *Invia a Prusa Connect* (o *Esporta G-code*), il
+- **Stampanti a scelta:** con **+ Aggiungi stampante** scegli nome e tipo (Prusa o Klipper); IP e password si
+  impostano con l'icona dell'ingranaggio su ogni stampante.
+- **Controllo prima di stampare:** quando in PrusaSlicer o OrcaSlicer invii o esporti il file, il
   programma mostra quanti grammi servono e se la bobina montata basta (semaforo verde/rosso). Il file parte solo
   dopo la tua conferma.
 - **Scarico automatico del filamento:** il programma legge lo stato delle stampanti **sulla rete locale** e a fine
-  stampa scala i grammi dalla bobina.
+  stampa scala i grammi dalla bobina. Funziona con qualsiasi slicer.
   - Stampa completata: scala il 100% dei grammi.
   - Stampa interrotta: scala solo la parte stampata.
 - **Stampe avviate dal display della stampante:** a fine stampa compare la pagina "Stampa rilevata", dove scegli
@@ -54,6 +58,7 @@ anche fuori casa, con i dati mobili.
                                    App Android ──► Gemini (lettura etichetta)
 ```
 
+- Al posto di PrusaSlicer puoi usare **OrcaSlicer**, con lo stesso script di post-elaborazione.
 - Le stampanti sono interrogate **solo in rete locale**, mai tramite cloud.
 - Il "ponte" con il telefono è un piccolo script Google (Apps Script) che **pubblichi tu sul tuo account**.
   Nessun server di terzi: i dati restano nel tuo Google Drive, nella cartella `Magazzino Filamenti (sync)`.
@@ -63,7 +68,8 @@ anche fuori casa, con i dati mobili.
 
 ## Installazione rapida
 
-Requisiti: Windows 10/11, un telefono Android 8 o più recente, un account Google, PrusaSlicer.
+Requisiti: Windows 10/11, PrusaSlicer o OrcaSlicer. Per l'app: un telefono Android 8 o più recente e un account
+Google.
 
 1. Scarica dalla pagina **[Releases](https://github.com/matteo0984/magazzino-filamenti/releases/latest)**
    `MagazzinoFilamenti.exe` e `MagazzinoFilamenti.apk` (sezione *Assets*, in fondo alla pagina).
@@ -71,7 +77,7 @@ Requisiti: Windows 10/11, un telefono Android 8 o più recente, un account Googl
    vengono creati accanto all'.exe.
 3. Segui la **[Guida alla configurazione](GUIDA_CONFIGURAZIONE.md)**, passo per passo:
    - stampanti in rete locale;
-   - PrusaSlicer;
+   - PrusaSlicer o OrcaSlicer;
    - script Google Drive e codice segreto;
    - chiave Gemini;
    - app Android.
@@ -94,7 +100,7 @@ Per creare l'.exe: doppio clic su `build_exe.bat` (usa PyInstaller).
 | `magazzino_app.py` | Programma principale: interfaccia, icona vicino all'orologio, monitoraggio stampanti |
 | `database.py` | Database SQLite `magazzino_filamenti.db` |
 | `gcode_parser.py` | Legge grammi, materiale, tempo e stampante da `.gcode` e `.bgcode` |
-| `popup_conferma.py` / `pannello_conferma.py` | Conferma prima dell'invio da PrusaSlicer |
+| `popup_conferma.py` / `pannello_conferma.py` | Conferma prima dell'invio dallo slicer |
 | `sync_cloud.py` | Sincronizzazione con l'app Android tramite Google Drive |
 | `avvio.py` | Punto d'ingresso dell'.exe |
 | `cloud/MagazzinoSync.gs` | Script Google da pubblicare come App web |

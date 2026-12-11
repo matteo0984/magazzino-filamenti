@@ -24,7 +24,31 @@ COLORE_ACCENTO_HOVER = "#CC5600"
 COLORE_OK = "#1E7D32"
 COLORE_KO = "#B71C1C"
 
-STAMPANTI = {"CORE_ONE": "Prusa CORE One+", "VORON_24": "Voron 2.4"}
+def _compatto(testo: str) -> str:
+    return "".join(c for c in (testo or "").lower() if c.isalnum())
+
+
+def scegli_stampante(info: dict, stampanti: list):
+    """Id della stampante da preselezionare per il G-code e True se dedotta dal file.
+    Ordine: nome della stampante contenuto nel profilo PrusaSlicer, unica stampante del tipo
+    rilevato (Prusa/Klipper), id rilevato dal parser; altrimenti la prima."""
+    if not stampanti:
+        return None, False
+    profilo = info.get("profilo_stampante") or ""
+    if profilo:
+        for st in stampanti:
+            nome = _compatto(st["nome"])
+            varianti = {nome, nome.replace("prusa", "")}
+            if any(len(v) >= 4 and v in profilo for v in varianti):
+                return st["id"], True
+    tipo = info.get("tipo_rilevato")
+    stesso_tipo = [st for st in stampanti if st["tipo_api"] == tipo]
+    if len(stesso_tipo) == 1:
+        return stesso_tipo[0]["id"], True
+    rilevata = info.get("stampante_rilevata")
+    if any(st["id"] == rilevata for st in stampanti):
+        return rilevata, True
+    return (stesso_tipo or stampanti)[0]["id"], False
 
 
 def salva_prenotazione(info: dict, stampante_id: str, bobina: dict):
@@ -45,7 +69,11 @@ class PannelloConferma(ctk.CTkFrame):
         self._concluso = False
         self.grammi = float(info.get("grammi_richiesti") or 0.0)
         self.etichette = {db.etichetta_bobina(b): b for b in db.get_bobine_attive()}
-        self.nome_to_id = {v: k for k, v in STAMPANTI.items()}
+        self.stampanti = db.get_stampanti()
+        self.nome_to_id = {}
+        for st in self.stampanti:  # nomi uguali: si distinguono con l'id
+            chiave = st["nome"] if st["nome"] not in self.nome_to_id else f"{st['nome']} ({st['id']})"
+            self.nome_to_id[chiave] = st["id"]
         self._costruisci(sottotitolo)
 
     # -- layout -------------------------------------------------------------
@@ -77,13 +105,25 @@ class PannelloConferma(ctk.CTkFrame):
                          text_color="#FFB74D").pack(pady=(0, 8))
 
         ctk.CTkLabel(self, text="Stampante", anchor="w").pack(fill="x", pady=(10, 2), **pad)
-        rilevata = self.info.get("stampante_rilevata")
-        self.var_stampante = ctk.StringVar(value=STAMPANTI.get(rilevata, STAMPANTI["CORE_ONE"]))
-        ctk.CTkSegmentedButton(
-            self, values=list(STAMPANTI.values()), variable=self.var_stampante,
-            command=self._on_stampante, selected_color=COLORE_ACCENTO,
-            selected_hover_color=COLORE_ACCENTO_HOVER, height=34,
-        ).pack(fill="x", **pad)
+        sid, rilevata = scegli_stampante(self.info, self.stampanti)
+        nomi = list(self.nome_to_id.keys())
+        if not nomi:
+            nomi = ["Nessuna stampante configurata"]
+            rilevata = False
+        self.var_stampante = ctk.StringVar(
+            value=next((n for n, i in self.nome_to_id.items() if i == sid), nomi[0]))
+        if len(nomi) <= 3:
+            ctk.CTkSegmentedButton(
+                self, values=nomi, variable=self.var_stampante,
+                command=self._on_stampante, selected_color=COLORE_ACCENTO,
+                selected_hover_color=COLORE_ACCENTO_HOVER, height=34,
+            ).pack(fill="x", **pad)
+        else:
+            ctk.CTkOptionMenu(
+                self, values=nomi, variable=self.var_stampante, command=self._on_stampante,
+                fg_color=COLORE_CARD, button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER,
+                dynamic_resizing=False, height=34, width=560,
+            ).pack(fill="x", **pad)
         if rilevata:
             ctk.CTkLabel(self, text="(rilevata automaticamente dal G-code)", font=ctk.CTkFont(size=11),
                          text_color="#888888").pack(anchor="w", **pad)
@@ -124,12 +164,13 @@ class PannelloConferma(ctk.CTkFrame):
     def bobina_selezionata(self):
         return self.etichette.get(self.var_bobina.get())
 
-    def stampante_selezionata(self) -> str:
-        return self.nome_to_id.get(self.var_stampante.get(), "CORE_ONE")
+    def stampante_selezionata(self):
+        return self.nome_to_id.get(self.var_stampante.get())
 
     def _on_stampante(self, _nome):
         """Preseleziona la bobina attiva della stampante scelta."""
-        st = db.get_stampante(self.stampante_selezionata())
+        sid = self.stampante_selezionata()
+        st = db.get_stampante(sid) if sid else None
         if st and st.get("bobina_attiva_id"):
             for etichetta, b in self.etichette.items():
                 if b["id"] == st["bobina_attiva_id"]:
@@ -164,7 +205,10 @@ class PannelloConferma(ctk.CTkFrame):
 
     def conferma(self):
         try:
-            salva_prenotazione(self.info, self.stampante_selezionata(), self.bobina_selezionata())
+            if self.stampante_selezionata():
+                salva_prenotazione(self.info, self.stampante_selezionata(), self.bobina_selezionata())
+            else:
+                log.info("Nessuna stampante configurata: prenotazione non salvata")
         except Exception:
             log.exception("Errore salvataggio prenotazione")
         self._esito("OK")
