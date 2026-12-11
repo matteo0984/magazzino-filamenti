@@ -48,7 +48,8 @@ except Exception:  # pystray non disponibile: l'app funziona senza tray
 
 import database as db  # noqa: E402
 import sync_cloud  # noqa: E402
-from pannello_conferma import PannelloConferma, PannelloStampaRilevata  # noqa: E402
+from pannello_conferma import (ICONA_PNG, PannelloConferma, PannelloStampaRilevata,  # noqa: E402
+                               imposta_icona_finestra)
 
 APP_HOST, APP_PORT = "127.0.0.1", 54321
 POLL_SECONDI = 5.0
@@ -102,7 +103,11 @@ def nome_base(nome: str) -> str:
 
 
 def crea_icona(dim: int = 64) -> Image.Image:
-    """Icona arancione a forma di bobina disegnata con Pillow."""
+    """Icona della bobina (icona.png); se manca, una bobina stilizzata disegnata con Pillow."""
+    try:
+        return Image.open(ICONA_PNG).convert("RGBA").resize((dim, dim), Image.LANCZOS)
+    except Exception:
+        pass
     img = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     m = dim // 16
@@ -892,6 +897,7 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         super().__init__(master, fg_color=COLORE_SFONDO)
         self.on_salvata = on_salvata
         self.title("Nuova Bobina")
+        imposta_icona_finestra(self)
         self.geometry("520x700")
         self.resizable(False, True)
         self.transient(master)
@@ -1034,6 +1040,7 @@ class DialogStampante(ctk.CTkToplevel):
         self.st = stampante
         self._esiti = queue.Queue()
         self.title("Impostazioni stampante" if stampante else "Aggiungi stampante")
+        imposta_icona_finestra(self)
         self.geometry("520x470")
         self.resizable(False, False)
         self.transient(master)
@@ -1306,6 +1313,7 @@ class MagazzinoApp(ctk.CTk):
         self._rilevate_rimandate = set()  # id rimandati con "Decidi dopo" in questa sessione
 
         self.title("Magazzino Filamenti")
+        imposta_icona_finestra(self)
         self.geometry("1180x780")
         self.minsize(980, 640)
         self.protocol("WM_DELETE_WINDOW", self.nascondi)

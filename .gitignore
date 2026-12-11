@@ -14,3 +14,9 @@ dist/
 __pycache__/
 *.pyc
 .venv/
+
+# Android (file locali di Gradle e del PC)
+.gradle/
+.kotlin/
+local.properties
+

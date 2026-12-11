@@ -7,6 +7,9 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name MagazzinoFilamenti ^
   --collect-data customtkinter ^
   --hidden-import pystray._win32 ^
+  --icon "%~dp0icona.ico" ^
+  --add-data "%~dp0icona.ico;." ^
+  --add-data "%~dp0icona.png;." ^
   --distpath "%~dp0." ^
   --workpath "%TEMP%\magazzino_build" ^
   --specpath "%TEMP%\magazzino_build" ^

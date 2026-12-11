@@ -40,7 +40,7 @@ import customtkinter as ctk  # noqa: E402
 
 import database as db  # noqa: E402
 from gcode_parser import analizza_file_stampa  # noqa: E402
-from pannello_conferma import PannelloConferma  # noqa: E402
+from pannello_conferma import PannelloConferma, imposta_icona_finestra  # noqa: E402
 
 APP_PORT = 54321
 APP_SCRIPT = os.path.join(BASE_DIR, "magazzino_app.py")
@@ -139,6 +139,7 @@ class PopupConferma(ctk.CTk):
         self.info = info
         self.exit_code = 1
         self.title("Conferma stampa - Magazzino Filamenti")
+        imposta_icona_finestra(self)
         self.resizable(False, False)
         self.pannello = PannelloConferma(self, info, self._on_esito)
         self.pannello.pack(fill="both", expand=True)

@@ -11,6 +11,8 @@ Esiti passati alla callback on_esito: "OK" (conferma, prenotazione gia' salvata)
 """
 
 import logging
+import os
+import sys
 
 import customtkinter as ctk
 
@@ -23,6 +25,22 @@ COLORE_ACCENTO = "#FF6B00"
 COLORE_ACCENTO_HOVER = "#CC5600"
 COLORE_OK = "#1E7D32"
 COLORE_KO = "#B71C1C"
+
+# Icone dell'app: nell'.exe PyInstaller stanno nella cartella temporanea _MEIPASS, altrimenti
+# accanto ai sorgenti (NON in BASE_DIR, che nell'.exe e' la cartella dell'eseguibile).
+RISORSE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+ICONA_ICO = os.path.join(RISORSE_DIR, "icona.ico")
+ICONA_PNG = os.path.join(RISORSE_DIR, "icona.png")
+
+
+def imposta_icona_finestra(finestra) -> None:
+    """Icona della bobina nella barra del titolo e nella barra delle applicazioni."""
+    try:
+        if os.name == "nt" and os.path.exists(ICONA_ICO):
+            finestra.iconbitmap(ICONA_ICO)
+    except Exception:
+        log.debug("Icona finestra non impostata", exc_info=True)
+
 
 def _compatto(testo: str) -> str:
     return "".join(c for c in (testo or "").lower() if c.isalnum())
