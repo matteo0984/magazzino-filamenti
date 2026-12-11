@@ -65,15 +65,16 @@ anche fuori casa, con i dati mobili.
 
 Requisiti: Windows 10/11, un telefono Android 8 o più recente, un account Google, PrusaSlicer.
 
-1. Scarica dalla pagina **Releases** `MagazzinoFilamenti.exe` e `MagazzinoFilamenti.apk`.
+1. Scarica dalla pagina **[Releases](https://github.com/matteo0984/magazzino-filamenti/releases/latest)**
+   `MagazzinoFilamenti.exe` e `MagazzinoFilamenti.apk` (sezione *Assets*, in fondo alla pagina).
 2. Metti `MagazzinoFilamenti.exe` in una cartella fissa, per esempio `C:\MagazzinoFilamenti\`. Database e log
    vengono creati accanto all'.exe.
 3. Segui la **[Guida alla configurazione](GUIDA_CONFIGURAZIONE.md)**, passo per passo:
-   1. stampanti in rete locale;
-   2. PrusaSlicer;
-   3. script Google Drive e codice segreto;
-   4. chiave Gemini;
-   5. app Android.
+   - stampanti in rete locale;
+   - PrusaSlicer;
+   - script Google Drive e codice segreto;
+   - chiave Gemini;
+   - app Android.
 
 Puoi usare anche solo il programma per Windows: Google Drive, Gemini e l'app Android sono facoltativi.
 
