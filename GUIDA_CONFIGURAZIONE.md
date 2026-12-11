@@ -35,6 +35,10 @@ In fondo trovi [a cosa serve ogni parametro](#a-cosa-serve-ogni-parametro) e la
 **Prime bobine.** Nella scheda *Magazzino Bobine* premi **+ Nuova Bobina**. Il programma propone il primo numero
 libero: scrivilo col pennarello sulla flangia della bobina.
 
+**Dettagli di una bobina.** Il pulsante **Dettagli** su ogni scheda mostra la foto dell'etichetta (se la bobina è
+stata registrata dal telefono) e un campo per le note. Con **Esaurita / Libera Numero** note e foto vengono
+cancellate, dal PC subito e da Google Drive alla sincronizzazione successiva.
+
 **Chiusura e avvio automatico.**
 - La X della finestra nasconde il programma vicino all'orologio. Per chiuderlo davvero, fai clic destro
   sull'icona arancione e scegli **Esci definitivamente**.
@@ -271,6 +275,15 @@ delle bobine del PC.
 
 Entro circa un minuto (il programma PC deve essere acceso) la bobina compare nel magazzino. Se nel frattempo quel
 numero è stato occupato, il PC assegna il primo libero e il telefono ti mostra quale scrivere sulla flangia.
+
+### 7.4 Note e foto
+Nella scheda Magazzino tocca una bobina (o **📷 Dettagli**) per vedere la foto dell'etichetta e scrivere note.
+Premi **Salva note**: arrivano al PC entro circa un minuto. Se modifichi la stessa nota su PC e telefono, vale
+l'ultima modifica.
+
+> Hai pubblicato lo script prima della versione 1.3? Copia di nuovo `MagazzinoSync.gs` nell'editor (rimettendo il
+> tuo CODICE_SEGRETO), poi *Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione*.
+> Senza questo passaggio note e foto non si sincronizzano; il resto continua a funzionare.
 
 ---
 

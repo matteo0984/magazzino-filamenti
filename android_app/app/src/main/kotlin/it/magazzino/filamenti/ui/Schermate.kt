@@ -54,12 +54,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -71,6 +73,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import it.magazzino.filamenti.AppViewModel
@@ -122,7 +126,11 @@ fun SchermataMagazzino(vm: AppViewModel) {
     val stato by vm.stato.collectAsState()
     var cerca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf("Tutti") }
+    var dettagliId by rememberSaveable { mutableStateOf<Long?>(null) }
     val inv = stato.inventario
+    inv?.bobine?.firstOrNull { it.id == dettagliId }?.let { b ->
+        DialogDettagli(vm, b, onChiudi = { dettagliId = null })
+    }
     val bobine = (inv?.bobine ?: emptyList()).filter { b ->
         (filtro == "Tutti" || b.materiale == filtro) &&
             (cerca.isBlank() || b.descrizione.contains(cerca, true) || b.numero.toString() == cerca.trim().trimStart('#', '0'))
@@ -175,14 +183,14 @@ fun SchermataMagazzino(vm: AppViewModel) {
             }
             if (filtro in MATERIALI.drop(4)) Text("Filtro: $filtro (tocca … per cambiare)", color = TestoSecondario, fontSize = 12.sp)
         }
-        items(bobine, key = { it.id }) { CardBobina(it) }
+        items(bobine, key = { it.id }) { b -> CardBobina(b, onDettagli = { dettagliId = b.id }) }
         if (inv != null && bobine.isEmpty()) item { Text("Nessuna bobina trovata.", color = TestoSecondario) }
     }
 }
 
 @Composable
-private fun CardBobina(b: Bobina) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme_card())) {
+private fun CardBobina(b: Bobina, onDettagli: () -> Unit) {
+    Card(Modifier.clickable { onDettagli() }, colors = CardDefaults.cardColors(containerColor = MaterialTheme_card())) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(colore(b.coloreHex))
                 .border(2.dp, Color(0x55FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
@@ -200,11 +208,16 @@ private fun CardBobina(b: Bobina) {
                     if (b.essiccazione.isNotBlank()) add("essiccata ${b.essiccazione}")
                 }.joinToString(" · ")
                 if (extra.isNotBlank()) Text(extra, color = TestoSecondario, fontSize = 12.sp)
+                if (b.note.isNotBlank()) Text("📝 " + b.note.replace("\n", " "), color = Color(0xFFBBBBBB),
+                    fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text("%.0f g".format(b.residuo), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Arancione)
                 Text("lordo %.0f g".format(b.residuo + b.tara), color = TestoSecondario, fontSize = 11.sp)
+                TextButton(onClick = onDettagli, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                    Text((if (b.foto.isNotBlank()) "📷 " else "") + "Dettagli", fontSize = 12.sp)
+                }
             }
         }
     }
@@ -212,6 +225,64 @@ private fun CardBobina(b: Bobina) {
 
 @Composable
 private fun MaterialTheme_card() = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
+
+private sealed interface StatoFoto {
+    data object Caricamento : StatoFoto
+    data object Assente : StatoFoto
+    data class Pronta(val bitmap: Bitmap) : StatoFoto
+    data class Errore(val messaggio: String) : StatoFoto
+}
+
+/** Dettagli di una bobina: foto scattata col telefono e note (sincronizzate col PC). */
+@Composable
+private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
+    var note by rememberSaveable(b.id) { mutableStateOf(b.note) }
+    val foto by produceState<StatoFoto>(StatoFoto.Caricamento, b.foto) {
+        value = if (b.foto.isBlank()) StatoFoto.Assente else try {
+            vm.leggiFoto(b.foto)?.let { StatoFoto.Pronta(it) } ?: StatoFoto.Assente
+        } catch (e: Exception) {
+            StatoFoto.Errore(e.message ?: e.toString())
+        }
+    }
+    Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Card(Modifier.fillMaxWidth(0.94f).padding(vertical = 24.dp),
+            colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(22.dp).clip(CircleShape).background(colore(b.coloreHex)).border(1.dp, Color.Gray, CircleShape))
+                    Spacer(Modifier.width(10.dp))
+                    Text("#%02d  %s".format(b.numero, b.descrizione), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Arancione)
+                }
+                Text("Residuo %.0f g · tara %.0f g · essiccata: %s".format(b.residuo, b.tara, b.essiccazione.ifBlank { "mai" }),
+                    color = TestoSecondario, fontSize = 13.sp)
+                Text("Foto", fontWeight = FontWeight.Bold)
+                Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).clip(RoundedCornerShape(10.dp)).background(Card2),
+                    contentAlignment = Alignment.Center) {
+                    when (val f = foto) {
+                        StatoFoto.Caricamento -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)); Text("Caricamento foto...")
+                        }
+                        StatoFoto.Assente -> Text("Nessuna foto per questa bobina", Modifier.padding(16.dp), color = TestoSecondario)
+                        is StatoFoto.Errore -> Text("Foto non disponibile: ${f.messaggio}", Modifier.padding(16.dp), color = Color(0xFFE57373))
+                        is StatoFoto.Pronta -> Image(f.bitmap.asImageBitmap(), "Foto della bobina",
+                            Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
+                    }
+                }
+                Text("Note", fontWeight = FontWeight.Bold)
+                OutlinedTextField(note, { note = it.take(2000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                    placeholder = { Text("Es. stampa bene a 215 °C, essiccare prima dell'uso...") })
+                Text("Note e foto vengono cancellate quando la bobina è segnata come esaurita sul PC.",
+                    color = TestoSecondario, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onChiudi) { Text("Chiudi") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { vm.salvaNota(b.id, note); onChiudi() }, enabled = note.trim() != b.note.trim(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Salva note") }
+                }
+            }
+        }
+    }
+}
 
 // ========================================================================= Nuova bobina
 @Composable
@@ -276,6 +347,8 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
         }
         Text("Peso lordo: lascialo vuoto se la bobina è nuova (residuo = peso netto). Se è già usata, pesala sulla bilancia.",
             color = TestoSecondario, fontSize = 12.sp)
+        OutlinedTextField(m.note, { vm.modifica(m.copy(note = it.take(2000))) }, Modifier.fillMaxWidth().heightIn(min = 80.dp),
+            label = { Text("Note (facoltative)") })
         if (m.diametro.isNotBlank() || m.temperature.isNotBlank())
             Text("Letto anche: " + listOf(m.diametro.takeIf { it.isNotBlank() }?.let { "Ø $it mm" }, m.temperature.takeIf { it.isNotBlank() })
                 .filterNotNull().joinToString(" · "), color = TestoSecondario, fontSize = 12.sp)

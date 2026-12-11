@@ -10,9 +10,11 @@ Nessun Wi-Fi locale: PC e telefono parlano solo con Google via internet (HTTPS).
 Impostazioni salvate nella tabella `impostazioni`: cloud_url, cloud_token.
 """
 
+import base64
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -72,6 +74,8 @@ def costruisci_inventario() -> dict:
             "peso_residuo_g": round(float(b["peso_residuo_g"] or 0), 1),
             "ultima_essiccazione": b["ultima_essiccazione"] or "",
             "montata_su": montate.get(b["id"], ""),
+            "note": b.get("note") or "",
+            "foto": b.get("foto") or "",
         })
     return {"bobine": bobine, "numeri_liberi": db.get_riepilogo_numeri(10)["liberi"],
             "materiali": list(db.MATERIALI)}
@@ -85,7 +89,7 @@ def _num(v, predefinito):
         return predefinito
 
 
-def dati_bobina_da_telefono(b: dict) -> dict:
+def dati_bobina_da_telefono(b: dict, id_telefono: str = "") -> dict:
     """Converte il JSON inviato dal telefono nei parametri di db.aggiungi_bobina."""
     netto = _num(b.get("peso_netto_iniziale_g"), 1000.0) or 1000.0
     tara = _num(b.get("peso_tara_g"), 200.0)
@@ -108,7 +112,35 @@ def dati_bobina_da_telefono(b: dict) -> dict:
         "peso_tara_g": tara,
         "peso_residuo_g": residuo,
         "costo_eur": _num(b.get("costo_eur"), 0.0),
+        "note": str(b.get("note") or "").strip()[:db.NOTE_MAX],
+        # lo script salva la foto come foto/<id_telefono>.jpg
+        "foto": f"{id_telefono}.jpg" if b.get("foto_id") and db.nome_foto_valido(f"{id_telefono}.jpg") else "",
     }
+
+
+def scarica_foto(nome: str) -> str:
+    """Scarica da Drive la foto di una bobina (se non gia' presente in locale) e ne restituisce il
+    percorso, oppure "" se su Drive non c'e'. Solleva ErroreCloud se la rete o lo script non rispondono."""
+    percorso = db.percorso_foto_locale(nome)
+    if not percorso:
+        return ""
+    if os.path.exists(percorso):
+        return percorso
+    url, token = configurazione()
+    r = chiama(url, token, "leggi_foto", nome=nome)
+    if not r.get("trovata"):
+        return ""
+    os.makedirs(db.CARTELLA_FOTO, exist_ok=True)
+    temp = percorso + ".tmp"
+    with open(temp, "wb") as f:
+        f.write(base64.b64decode(r.get("foto_jpeg_base64") or ""))
+    os.replace(temp, percorso)
+    return percorso
+
+
+def _azione_mancante(e: Exception) -> bool:
+    """Script su Drive ancora alla versione precedente (senza note/foto)."""
+    return "Azione sconosciuta" in str(e)
 
 
 class SincroniaCloud(threading.Thread):
@@ -120,6 +152,7 @@ class SincroniaCloud(threading.Thread):
         self._ultimo_hash = None
         self._ultima_pubblicazione = 0.0
         self.stato = "Non configurata"
+        self.script_da_aggiornare = False
 
     def ferma(self):
         self.stop_event.set()
@@ -152,8 +185,14 @@ class SincroniaCloud(threading.Thread):
             self._stato("Non configurata")
             return
         importate = self._importa_nuove(url, token)
-        self._pubblica_inventario(url, token, forza=importate > 0)
-        self._stato(f"OK — ultimo controllo {datetime.now().strftime('%H:%M:%S')}")
+        self.script_da_aggiornare = False
+        note = self._importa_note(url, token)
+        self._elimina_foto(url, token)
+        self._pubblica_inventario(url, token, forza=importate > 0 or note > 0)
+        testo = f"OK — ultimo controllo {datetime.now().strftime('%H:%M:%S')}"
+        if self.script_da_aggiornare:
+            testo += " — aggiorna lo script su Google Drive per note e foto"
+        self._stato(testo)
 
     def _importa_nuove(self, url, token) -> int:
         nuove = chiama(url, token, "leggi_nuove").get("nuove") or []
@@ -166,7 +205,7 @@ class SincroniaCloud(threading.Thread):
                 continue
             gia_importata = db.get_import_telefono(idt) is not None
             try:
-                riga = db.importa_bobina_da_telefono(idt, b.get("numero_proposto"), dati_bobina_da_telefono(b))
+                riga = db.importa_bobina_da_telefono(idt, b.get("numero_proposto"), dati_bobina_da_telefono(b, idt))
             except Exception as e:
                 log.exception("Import bobina dal telefono fallito")
                 esiti.append({"id_telefono": idt, "esito": "ERRORE", "messaggio": str(e)})
@@ -188,6 +227,49 @@ class SincroniaCloud(threading.Thread):
         chiama(url, token, "conferma_nuove", esiti=esiti)
         self.coda.put(("db_changed",))
         return len(esiti)
+
+    def _importa_note(self, url, token) -> int:
+        """Note scritte dal telefono: registrate nel magazzino (vince l'ultima modifica)."""
+        try:
+            note = chiama(url, token, "leggi_note").get("note") or []
+        except ErroreCloud as e:
+            if _azione_mancante(e):
+                self.script_da_aggiornare = True
+                return 0
+            raise
+        if not note:
+            return 0
+        fatte = []
+        for n in note:
+            try:
+                bid = int(n.get("bobina_id"))
+            except (TypeError, ValueError):
+                continue
+            b = db.get_bobina(bid)
+            if b and b["attiva"]:
+                db.set_note(bid, str(n.get("note") or ""))
+                msg = f"Nota della bobina #{b['numero_bobina']:02d} aggiornata dal telefono"
+                log.info(msg)
+                self.coda.put(("log", msg))
+            fatte.append(bid)   # bobine esaurite: la nota viene scartata
+        chiama(url, token, "conferma_note", bobine=fatte)
+        self.coda.put(("db_changed",))
+        return len(fatte)
+
+    def _elimina_foto(self, url, token):
+        """Cancella da Drive le foto delle bobine esaurite."""
+        nomi = db.get_foto_da_eliminare()
+        if not nomi:
+            return
+        try:
+            r = chiama(url, token, "elimina_foto", nomi=nomi)
+        except ErroreCloud as e:
+            if _azione_mancante(e):
+                self.script_da_aggiornare = True
+                return
+            raise
+        db.rimuovi_foto_da_eliminare(nomi)
+        log.info("Foto eliminate da Drive: %s", ", ".join(r.get("eliminate") or nomi))
 
     def _pubblica_inventario(self, url, token, forza=False):
         inv = costruisci_inventario()

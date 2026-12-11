@@ -23,6 +23,8 @@ anche fuori casa, con i dati mobili.
   materiale, colore, peso residuo, tara e data dell'ultima essiccazione.
   - Quando una bobina finisce, il suo numero torna libero per la prossima.
   - **Ricalibra Bilancia:** pesi la bobina e il programma sottrae la tara.
+  - **Dettagli:** note libere sulla bobina (temperature, impressioni…) e la foto dell'etichetta scattata col
+    telefono. Quando segni la bobina come esaurita, note e foto vengono cancellate anche da Google Drive.
 - **Stampanti a scelta:** con **+ Aggiungi stampante** scegli nome e tipo (Prusa o Klipper); IP e password si
   impostano con l'icona dell'ingranaggio su ogni stampante.
 - **Controllo prima di stampare:** quando in PrusaSlicer o OrcaSlicer invii o esporti il file, il
@@ -42,6 +44,7 @@ anche fuori casa, con i dati mobili.
 - Il PC importa la bobina entro un minuto e le assegna il primo numero libero.
 - Sul telefono vedi sempre l'elenco delle bobine con i grammi residui, anche senza connessione (ultimo elenco
   scaricato).
+- Tocca una bobina per aprire i **Dettagli**: vedi la foto e scrivi o modifichi le note, che arrivano al PC.
 
 ---
 

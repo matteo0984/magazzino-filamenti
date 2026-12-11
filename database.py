@@ -169,8 +169,29 @@ def init_db() -> None:
                 stampante_id TEXT PRIMARY KEY,
                 ultimo_fine REAL
             );
+
+            -- Foto su Google Drive da cancellare (bobine esaurite); svuotata dalla sincronizzazione
+            CREATE TABLE IF NOT EXISTS foto_da_eliminare (
+                nome TEXT PRIMARY KEY,
+                data_ora TEXT
+            );
             """
         )
+        # Colonne aggiunte dopo la prima versione: note libere e nome della foto su Drive
+        colonne = {r["name"] for r in conn.execute("PRAGMA table_info(bobine)").fetchall()}
+        if "note" not in colonne:
+            conn.execute("ALTER TABLE bobine ADD COLUMN note TEXT DEFAULT ''")
+        if "foto" not in colonne:
+            conn.execute("ALTER TABLE bobine ADD COLUMN foto TEXT DEFAULT ''")
+        # Una volta sola: collega alle bobine gia' importate dal telefono la loro foto su Drive
+        fatto = conn.execute("SELECT valore FROM impostazioni WHERE chiave = 'foto_collegate'").fetchone()
+        if fatto is None:
+            conn.execute(
+                """UPDATE bobine SET foto = (SELECT i.id_telefono || '.jpg' FROM import_telefono i
+                                             WHERE i.bobina_id = bobine.id)
+                   WHERE attiva = 1 AND (foto IS NULL OR foto = '')
+                     AND id IN (SELECT bobina_id FROM import_telefono)""")
+            conn.execute("INSERT INTO impostazioni (chiave, valore) VALUES ('foto_collegate', '1')")
         # Le stampanti non sono piu' pre-caricate: l'utente le aggiunge dalla scheda
         # Stampanti Live ("+ Aggiungi stampante"). Quelle gia' presenti restano.
 
@@ -263,6 +284,8 @@ def aggiungi_bobina(
     peso_residuo_g: float = None,
     costo_eur: float = 0.0,
     ultima_essiccazione: str = "",
+    note: str = "",
+    foto: str = "",
 ) -> int:
     """Inserisce una bobina attiva. Solleva ValueError se il numero e' gia' occupato."""
     numero_bobina = int(numero_bobina)
@@ -277,12 +300,13 @@ def aggiungi_bobina(
             cur = conn.execute(
                 """INSERT INTO bobine (numero_bobina, marca, materiale, colore_nome, colore_hex,
                        peso_netto_iniziale_g, peso_tara_g, peso_residuo_g, costo_eur,
-                       ultima_essiccazione, attiva)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                       ultima_essiccazione, attiva, note, foto)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
                 (
                     numero_bobina, marca, materiale, colore_nome, colore_hex or "#FF6B00",
                     float(peso_netto_iniziale_g), float(peso_tara_g),
                     max(0.0, float(peso_residuo_g)), float(costo_eur), ultima_essiccazione or "",
+                    (note or "")[:NOTE_MAX], foto or "",
                 ),
             )
             return cur.lastrowid
@@ -360,12 +384,84 @@ def segna_essiccata(bobina_id: int, data: str = None) -> None:
 
 
 def marca_esaurita(bobina_id: int) -> None:
-    """Archivia la bobina (attiva=0): il numero torna libero, lo storico resta."""
+    """Archivia la bobina (attiva=0): il numero torna libero, lo storico resta.
+    Note e foto vengono cancellate per non occupare spazio: la foto locale subito,
+    quella su Google Drive alla prossima sincronizzazione (tabella foto_da_eliminare)."""
     with connessione() as conn:
-        conn.execute("UPDATE bobine SET attiva = 0 WHERE id = ?", (bobina_id,))
+        r = conn.execute("SELECT foto FROM bobine WHERE id = ?", (bobina_id,)).fetchone()
+        foto = (r["foto"] if r else "") or ""
+        conn.execute("UPDATE bobine SET attiva = 0, note = '', foto = '' WHERE id = ?", (bobina_id,))
         conn.execute(
             "UPDATE stampanti SET bobina_attiva_id = NULL WHERE bobina_attiva_id = ?", (bobina_id,)
         )
+        if foto:
+            conn.execute("INSERT OR IGNORE INTO foto_da_eliminare (nome, data_ora) VALUES (?, ?)",
+                         (foto, _adesso()))
+    if foto:
+        elimina_foto_locale(foto)
+
+
+# ---------------------------------------------------------------------------
+# Note e foto delle bobine
+# ---------------------------------------------------------------------------
+NOTE_MAX = 2000
+CARTELLA_FOTO = os.path.join(BASE_DIR, "foto_bobine")   # copie locali delle foto scaricate da Drive
+_NOME_FOTO = re.compile(r"^[A-Za-z0-9_-]{1,80}\.jpg$")
+
+
+def nome_foto_valido(nome: str) -> bool:
+    return bool(nome) and bool(_NOME_FOTO.match(nome))
+
+
+def set_note(bobina_id: int, note: str) -> None:
+    with connessione() as conn:
+        conn.execute("UPDATE bobine SET note = ? WHERE id = ? AND attiva = 1",
+                     ((note or "").strip()[:NOTE_MAX], bobina_id))
+
+
+def set_foto(bobina_id: int, nome: str) -> None:
+    with connessione() as conn:
+        conn.execute("UPDATE bobine SET foto = ? WHERE id = ?", (nome or "", bobina_id))
+
+
+def percorso_foto_locale(nome: str) -> str:
+    return os.path.join(CARTELLA_FOTO, nome) if nome_foto_valido(nome) else ""
+
+
+def elimina_foto_locale(nome: str) -> None:
+    p = percorso_foto_locale(nome)
+    if p and os.path.exists(p):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def pulisci_foto_locali() -> int:
+    """Cancella le copie locali di foto che non appartengono piu' a nessuna bobina attiva."""
+    if not os.path.isdir(CARTELLA_FOTO):
+        return 0
+    with connessione() as conn:
+        usate = {r["foto"] for r in conn.execute("SELECT foto FROM bobine WHERE attiva = 1 AND foto != ''")}
+    tolte = 0
+    for nome in os.listdir(CARTELLA_FOTO):
+        if nome not in usate:
+            try:
+                os.remove(os.path.join(CARTELLA_FOTO, nome))
+                tolte += 1
+            except OSError:
+                pass
+    return tolte
+
+
+def get_foto_da_eliminare() -> list:
+    with connessione() as conn:
+        return [r["nome"] for r in conn.execute("SELECT nome FROM foto_da_eliminare ORDER BY data_ora")]
+
+
+def rimuovi_foto_da_eliminare(nomi: list) -> None:
+    with connessione() as conn:
+        conn.executemany("DELETE FROM foto_da_eliminare WHERE nome = ?", [(n,) for n in nomi])
 
 
 def _scala(conn, bobina_id, grammi) -> float:

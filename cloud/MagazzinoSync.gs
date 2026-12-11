@@ -16,8 +16,9 @@
  * I dati vengono salvati nella cartella "Magazzino Filamenti (sync)" del tuo Google Drive:
  *  - inventario.json        elenco bobine pubblicato dal PC
  *  - nuove/<id>.json        bobine registrate dal telefono, in attesa che il PC le importi
- *  - foto/<id>.jpg          foto dell'etichetta scattata dal telefono
+ *  - foto/<id>.jpg          foto dell'etichetta scattata dal telefono (cancellata quando la bobina e' esaurita)
  *  - esiti.json             numeri assegnati dal PC alle bobine importate (ultimi 200)
+ *  - note/<bobina>.json     note scritte dal telefono, in attesa che il PC le registri
  *
  * Se modifichi lo script dopo il primo deployment: "Gestisci deployment" -> matita -> Versione "Nuova versione".
  */
@@ -66,6 +67,16 @@ function doPost(e) {
         return risposta_({ ok: true, nuove: leggiNuove_() });
       case "conferma_nuove":
         return risposta_(confermaNuove_(dati.esiti || []));
+      case "leggi_foto":
+        return risposta_(leggiFoto_(dati.nome));
+      case "elimina_foto":
+        return risposta_(eliminaFoto_(dati.nomi || []));
+      case "salva_nota":
+        return risposta_(salvaNota_(dati));
+      case "leggi_note":
+        return risposta_({ ok: true, note: leggiNote_() });
+      case "conferma_note":
+        return risposta_(confermaNote_(dati.bobine || []));
       default:
         return risposta_({ ok: false, errore: "Azione sconosciuta: " + dati.azione });
     }
@@ -126,6 +137,62 @@ function confermaNuove_(esiti) {
   });
   scriviJson_(cartella_(), "esiti.json", storico.slice(-200));
   return { ok: true, confermate: esiti.length };
+}
+
+// --------------------------------------------------------------- foto e note
+function nomeFoto_(nome) {
+  nome = String(nome || "");
+  return /^[A-Za-z0-9_-]{1,80}\.jpg$/.test(nome) ? nome : "";
+}
+
+function leggiFoto_(nome) {
+  nome = nomeFoto_(nome);
+  if (!nome) return { ok: false, errore: "Nome foto non valido" };
+  var it = sottocartella_("foto").getFilesByName(nome);
+  if (!it.hasNext()) return { ok: true, trovata: false };
+  return { ok: true, trovata: true, foto_jpeg_base64: Utilities.base64Encode(it.next().getBlob().getBytes()) };
+}
+
+function eliminaFoto_(nomi) {
+  var foto = sottocartella_("foto");
+  var eliminate = [];
+  nomi.forEach(function (n) {
+    n = nomeFoto_(n);
+    if (!n) return;
+    eliminaFile_(foto, n);
+    eliminate.push(n);
+  });
+  return { ok: true, eliminate: eliminate };
+}
+
+function salvaNota_(dati) {
+  var id = parseInt(dati.bobina_id, 10);
+  if (!(id > 0)) return { ok: false, errore: "bobina_id mancante" };
+  var testo = String(dati.note || "").slice(0, 2000);
+  scriviJson_(sottocartella_("note"), id + ".json",
+              { bobina_id: id, note: testo, data: new Date().toISOString() });
+  return { ok: true };
+}
+
+function leggiNote_() {
+  var it = sottocartella_("note").getFiles();
+  var out = [];
+  while (it.hasNext()) {
+    var f = it.next();
+    if (!/\.json$/.test(f.getName())) continue;
+    try { out.push(JSON.parse(f.getBlob().getDataAsString("UTF-8"))); } catch (err) {}
+  }
+  out.sort(function (a, b) { return String(a.data).localeCompare(String(b.data)); });
+  return out;
+}
+
+function confermaNote_(bobine) {
+  var cartella = sottocartella_("note");
+  bobine.forEach(function (id) {
+    id = parseInt(id, 10);
+    if (id > 0) eliminaFile_(cartella, id + ".json");
+  });
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------

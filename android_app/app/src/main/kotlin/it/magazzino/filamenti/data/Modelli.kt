@@ -18,6 +18,8 @@ data class Bobina(
     val residuo: Double,
     val essiccazione: String,
     val montataSu: String,
+    val note: String = "",
+    val foto: String = "",   // nome della foto su Google Drive (vuoto = nessuna foto)
 ) {
     val descrizione get() = listOf(marca, materiale, coloreNome).filter { it.isNotBlank() }.joinToString(" ")
 
@@ -34,6 +36,8 @@ data class Bobina(
             residuo = o.optDouble("peso_residuo_g", 0.0),
             essiccazione = o.optString("ultima_essiccazione"),
             montataSu = o.optString("montata_su"),
+            note = o.optString("note"),
+            foto = o.optString("foto"),
         )
     }
 }
@@ -85,6 +89,7 @@ data class ModuloBobina(
     val costo: String = "",
     val diametro: String = "",
     val temperature: String = "",
+    val note: String = "",
 )
 
 /** Converte il materiale letto da Gemini in una delle categorie del magazzino. */

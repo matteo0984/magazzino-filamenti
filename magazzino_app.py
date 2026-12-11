@@ -1200,6 +1200,123 @@ class DialogStampante(ctk.CTkToplevel):
                                     text_color="#E57373")
 
 
+class DialogDettagli(ctk.CTkToplevel):
+    """Dettagli di una bobina: foto scattata col telefono (scaricata da Google Drive) e note libere."""
+
+    LATO_FOTO = (500, 300)
+
+    def __init__(self, master, bobina: dict, on_salvata):
+        super().__init__(master, fg_color=COLORE_SFONDO)
+        self.b = bobina
+        self.on_salvata = on_salvata
+        self._esiti = queue.Queue()
+        self._percorso = ""
+        self.title(f"Dettagli bobina #{bobina['numero_bobina']:02d}")
+        imposta_icona_finestra(self)
+        self.geometry("560x780")
+        self.minsize(480, 640)
+        self.transient(master)
+        self.after(100, self._modale)
+
+        titolo = " ".join(p for p in (bobina["marca"], bobina["materiale"], bobina["colore_nome"]) if p)
+        testa = ctk.CTkFrame(self, fg_color="transparent")
+        testa.pack(fill="x", padx=16, pady=(14, 4))
+        ctk.CTkFrame(testa, width=22, height=22, corner_radius=11, fg_color=bobina["colore_hex"] or "#FF6B00",
+                     border_width=1, border_color="#888888").pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(testa, text=f"#{bobina['numero_bobina']:02d}  {titolo or '(senza nome)'}",
+                     font=ctk.CTkFont(size=18, weight="bold"), text_color=COLORE_ACCENTO,
+                     anchor="w").pack(side="left", fill="x", expand=True)
+        res = float(bobina["peso_residuo_g"] or 0.0)
+        ctk.CTkLabel(self, text=f"Residuo {res:.1f} g  ·  tara {float(bobina['peso_tara_g'] or 0):.0f} g  ·  "
+                                f"essiccata: {bobina['ultima_essiccazione'] or 'mai'}",
+                     text_color=COLORE_TESTO_SEC, anchor="w").pack(fill="x", padx=16)
+
+        ctk.CTkLabel(self, text="Foto", font=ctk.CTkFont(size=14, weight="bold"), anchor="w").pack(
+            fill="x", padx=16, pady=(12, 2))
+        self.box_foto = ctk.CTkFrame(self, fg_color=COLORE_CARD, corner_radius=10, height=self.LATO_FOTO[1] + 20)
+        self.box_foto.pack(fill="x", padx=16)
+        self.box_foto.pack_propagate(False)
+        self.lbl_foto = ctk.CTkLabel(self.box_foto, text="", text_color=COLORE_TESTO_SEC, wraplength=480)
+        self.lbl_foto.pack(expand=True)
+        self.btn_apri = ctk.CTkButton(self, text="Apri foto a schermo intero", height=26, width=200,
+                                      fg_color=COLORE_CARD_2, hover_color="#444444", command=self._apri_foto)
+
+        ctk.CTkLabel(self, text="Note", font=ctk.CTkFont(size=14, weight="bold"), anchor="w").pack(
+            fill="x", padx=16, pady=(12, 2))
+        self.txt_note = ctk.CTkTextbox(self, height=120, fg_color=COLORE_CARD, wrap="word")
+        self.txt_note.pack(fill="x", padx=16)
+        self.txt_note.insert("1.0", bobina.get("note") or "")
+        ctk.CTkLabel(self, text="Note e foto vengono cancellate quando la bobina viene segnata come esaurita.",
+                     text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=11), anchor="w").pack(fill="x", padx=16)
+
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=16, pady=12)
+        ctk.CTkButton(bar, text="Salva note", width=120, fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
+                      command=self._salva).pack(side="right")
+        ctk.CTkButton(bar, text="Chiudi", width=90, fg_color="#3A3A3A", hover_color="#4A4A4A",
+                      command=self.destroy).pack(side="right", padx=8)
+        self._carica_foto()
+
+    def _modale(self):
+        try:
+            self.lift()
+            self.focus_force()
+            self.grab_set()
+        except Exception:
+            pass
+
+    def _carica_foto(self):
+        nome = self.b.get("foto") or ""
+        if not nome:
+            self.lbl_foto.configure(text="Nessuna foto.\nLe foto arrivano dalle bobine registrate con l'app Android.")
+            return
+        self.lbl_foto.configure(text="Caricamento della foto da Google Drive...")
+
+        def lavoro():
+            try:
+                self._esiti.put(("ok", sync_cloud.scarica_foto(nome)))
+            except Exception as e:
+                self._esiti.put(("errore", str(e)))
+
+        threading.Thread(target=lavoro, name="Foto", daemon=True).start()
+        self.after(200, self._attendi_foto)
+
+    def _attendi_foto(self):
+        try:
+            esito, valore = self._esiti.get_nowait()
+        except queue.Empty:
+            if self.winfo_exists():
+                self.after(200, self._attendi_foto)
+            return
+        if not self.winfo_exists():
+            return
+        if esito == "errore":
+            self.lbl_foto.configure(text=f"Foto non disponibile:\n{valore}")
+            return
+        if not valore:
+            self.lbl_foto.configure(text="La foto non e' piu' presente su Google Drive.")
+            return
+        try:
+            img = Image.open(valore)
+            img.thumbnail(self.LATO_FOTO, Image.LANCZOS)
+            self._img = ctk.CTkImage(img, size=img.size)
+            self.lbl_foto.configure(image=self._img, text="")
+            self._percorso = valore
+            self.btn_apri.pack(anchor="e", padx=16, pady=(4, 0), after=self.box_foto)
+        except Exception as e:
+            self.lbl_foto.configure(text=f"Foto non leggibile: {e}")
+
+    def _apri_foto(self):
+        if self._percorso and hasattr(os, "startfile"):
+            os.startfile(self._percorso)
+
+    def _salva(self):
+        note = self.txt_note.get("1.0", "end").strip()
+        db.set_note(self.b["id"], note)
+        self.destroy()
+        self.on_salvata(self.b, note)
+
+
 def chiedi_numero(master, titolo, testo):
     d = ctk.CTkInputDialog(title=titolo, text=testo, button_fg_color=COLORE_ACCENTO,
                            button_hover_color=COLORE_ACCENTO_HOVER)
@@ -1342,6 +1459,10 @@ class MagazzinoApp(ctk.CTk):
         self.monitor.start()
         self.cloud.start()
         self.aggiungi_log("Magazzino avviato, monitoraggio LAN ogni 5 s")
+        try:
+            db.pulisci_foto_locali()   # copie di foto di bobine non piu' attive
+        except Exception:
+            log.exception("Pulizia foto locali")
         self.after(200, self._svuota_coda)
         self.after(1000, self._mostra_stampe_rilevate)  # stampe rimaste da confermare
 
@@ -1716,13 +1837,21 @@ class MagazzinoApp(ctk.CTk):
         barra.pack(side="left", padx=(0, 12))
         lordo = res + float(b["peso_tara_g"] or 0.0)
         ess = b["ultima_essiccazione"] or "mai"
+        extra = ("   |   📷" if b.get("foto") else "") + ("   |   📝" if b.get("note") else "")
         ctk.CTkLabel(info, text=f"Residuo {res:.1f} g ({livello * 100:.0f}%)   |   Lordo teorico {lordo:.1f} g"
-                                f"   |   Essiccata: {ess}", text_color=COLORE_TESTO_SEC).pack(side="left")
+                                f"   |   Essiccata: {ess}{extra}", text_color=COLORE_TESTO_SEC).pack(side="left")
+        if b.get("note"):
+            anteprima = " ".join((b["note"] or "").split())
+            ctk.CTkLabel(card, text=anteprima[:120] + ("…" if len(anteprima) > 120 else ""), anchor="w",
+                         text_color="#BBBBBB", font=ctk.CTkFont(size=12, slant="italic")).grid(
+                row=2, column=1, columnspan=2, sticky="w", pady=(0, 8))
 
         if attiva:
             az = ctk.CTkFrame(card, fg_color="transparent")
-            az.grid(row=0, column=3, rowspan=2, padx=10)
+            az.grid(row=0, column=3, rowspan=3, padx=10, pady=6)
             kw = dict(height=28, width=150, fg_color=COLORE_CARD_2, hover_color="#444444")
+            ctk.CTkButton(az, text="Dettagli", command=lambda: DialogDettagli(self, b, self._note_salvate),
+                          **(kw | {"fg_color": "#4A3020", "hover_color": "#5C3A24"})).pack(pady=2)
             ctk.CTkButton(az, text="Ricalibra Bilancia", command=lambda: self._ricalibra(b), **kw).pack(pady=2)
             ctk.CTkButton(az, text="Essiccata Oggi", command=lambda: self._essiccata(b), **kw).pack(pady=2)
             ctk.CTkButton(az, text="Esaurita / Libera Numero", command=lambda: self._esaurita(b),
@@ -1743,13 +1872,20 @@ class MagazzinoApp(ctk.CTk):
         self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} segnata come essiccata oggi")
         self.ricarica_tutto()
 
+    def _note_salvate(self, b, note):
+        self.aggiungi_log(f"Note della bobina #{b['numero_bobina']:02d} " + ("salvate" if note else "cancellate"))
+        self.ricarica_tutto()
+
     def _esaurita(self, b):
+        extra = "\nNote e foto della bobina verranno cancellate." if (b.get("note") or b.get("foto")) else ""
         if not messagebox.askyesno("Conferma",
                                    f"Segnare la bobina #{b['numero_bobina']:02d} come esaurita?\n"
-                                   "Il numero tornera' libero, lo storico consumi viene conservato.", parent=self):
+                                   "Il numero tornera' libero, lo storico consumi viene conservato." + extra,
+                                   parent=self):
             return
         db.marca_esaurita(b["id"])
-        self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} archiviata: numero di nuovo libero")
+        self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} archiviata: numero di nuovo libero"
+                          + (", note e foto cancellate" if extra else ""))
         self.ricarica_tutto()
 
     # --------------------------------------------- TAB 3: storico/impostazioni

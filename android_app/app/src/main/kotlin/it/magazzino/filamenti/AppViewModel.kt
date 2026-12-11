@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -70,6 +71,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val inv = r.optJSONObject("inventario")
                 if (inv != null) archivio.inventarioJson = inv.toString()
+                withContext(Dispatchers.IO) { pulisciFotoLocali() }
                 aggiornaInviate(r)
                 _stato.update {
                     it.copy(inventario = archivio.inventario(), inviate = archivio.inviate, inAggiornamento = false)
@@ -233,6 +235,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .put("peso_lordo_g", m.pesoLordo.replace(",", ".").toDoubleOrNull() ?: JSONObject.NULL)
             .put("costo_eur", m.costo.replace(",", ".").toDoubleOrNull() ?: 0.0)
             .put("diametro_mm", m.diametro).put("temperature", m.temperature)
+            .put("note", m.note.trim())
         val dati = JSONObject().put("bobina", bobina)
         fotoPerInvio?.let { dati.put("foto_jpeg_base64", it) }
         viewModelScope.launch {
@@ -250,6 +253,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 nuovoModulo()
             } catch (e: Exception) {
                 _stato.update { it.copy(inInvio = false, messaggio = "Invio non riuscito: ${e.message}") }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ note e foto
+    private val cartellaFoto get() = File(getApplication<Application>().filesDir, "foto_bobine")
+
+    /** Foto della bobina: copia locale se gia' scaricata, altrimenti da Google Drive. null = nessuna foto. */
+    suspend fun leggiFoto(nome: String): Bitmap? = withContext(Dispatchers.IO) {
+        if (!Regex("^[A-Za-z0-9_-]{1,80}\\.jpg$").matches(nome)) return@withContext null
+        val file = File(cartellaFoto, nome)
+        if (!file.exists()) {
+            val r = ClientCloud(archivio.urlScript, archivio.codiceSegreto)
+                .chiama("leggi_foto", JSONObject().put("nome", nome))
+            if (!r.optBoolean("trovata")) return@withContext null
+            cartellaFoto.mkdirs()
+            val tmp = File(cartellaFoto, "$nome.tmp")
+            tmp.writeBytes(Base64.decode(r.optString("foto_jpeg_base64"), Base64.DEFAULT))
+            tmp.renameTo(file)
+        }
+        BitmapFactory.decodeFile(file.path)
+    }
+
+    /** Cancella dal telefono le foto delle bobine che non sono piu' in magazzino (esaurite). */
+    private fun pulisciFotoLocali() {
+        val usate = archivio.inventario()?.bobine?.map { it.foto }?.toSet() ?: return
+        cartellaFoto.listFiles()?.forEach { if (it.name !in usate) it.delete() }
+    }
+
+    /** Invia la nota al PC (che la registra entro un minuto) e la mostra subito sul telefono. */
+    fun salvaNota(bobinaId: Long, testo: String) {
+        val nota = testo.trim().take(2000)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ClientCloud(archivio.urlScript, archivio.codiceSegreto)
+                        .chiama("salva_nota", JSONObject().put("bobina_id", bobinaId).put("note", nota))
+                }
+                runCatching {
+                    val inv = JSONObject(archivio.inventarioJson ?: return@runCatching)
+                    val arr = inv.getJSONArray("bobine")
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        if (o.optLong("id") == bobinaId) o.put("note", nota)
+                    }
+                    archivio.inventarioJson = inv.toString()
+                }
+                _stato.update { it.copy(inventario = archivio.inventario(),
+                    messaggio = "Nota inviata: il PC la registra entro un minuto") }
+            } catch (e: Exception) {
+                val msg = e.message ?: e.toString()
+                _stato.update { it.copy(messaggio = if ("Azione sconosciuta" in msg)
+                    "Aggiorna lo script su Google Drive per usare le note" else "Nota non inviata: $msg") }
             }
         }
     }
