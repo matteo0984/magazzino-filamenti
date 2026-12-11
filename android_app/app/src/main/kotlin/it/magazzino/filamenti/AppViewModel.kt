@@ -276,10 +276,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         BitmapFactory.decodeFile(file.path)
     }
 
-    /** Cancella dal telefono le foto delle bobine che non sono piu' in magazzino (esaurite). */
+    /** Cancella dal telefono le foto delle bobine che non sono piu' in magazzino (esaurite).
+     *  Le foto appena caricate (ultime 24 ore) restano: il PC potrebbe non averle ancora registrate. */
     private fun pulisciFotoLocali() {
         val usate = archivio.inventario()?.bobine?.map { it.foto }?.toSet() ?: return
-        cartellaFoto.listFiles()?.forEach { if (it.name !in usate) it.delete() }
+        val limite = System.currentTimeMillis() - 24L * 3600 * 1000
+        cartellaFoto.listFiles()?.forEach { if (it.name !in usate && it.lastModified() < limite) it.delete() }
+    }
+
+    /** Aggiorna un campo di una bobina nell'inventario salvato sul telefono, in attesa che il PC lo ripubblichi. */
+    private fun aggiornaCampoInventario(bobinaId: Long, campo: String, valore: String) {
+        runCatching {
+            val inv = JSONObject(archivio.inventarioJson ?: return@runCatching)
+            val arr = inv.getJSONArray("bobine")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.optLong("id") == bobinaId) o.put(campo, valore)
+            }
+            archivio.inventarioJson = inv.toString()
+        }
+        _stato.update { it.copy(inventario = archivio.inventario()) }
+    }
+
+    /** Sostituisce (uri) o toglie (null) la foto di una bobina gia' registrata. Il PC cancella la vecchia. */
+    suspend fun impostaFoto(bobinaId: Long, uri: Uri?) {
+        val nome = withContext(Dispatchers.IO) {
+            val perDrive = uri?.let { preparaFoto(it).third }
+            val dati = JSONObject().put("bobina_id", bobinaId)
+            perDrive?.let { dati.put("foto_jpeg_base64", it) }
+            val r = ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("imposta_foto", dati)
+            val nome = r.optString("foto")
+            if (nome.isNotBlank() && perDrive != null) {
+                cartellaFoto.mkdirs()
+                File(cartellaFoto, nome).writeBytes(Base64.decode(perDrive, Base64.DEFAULT))
+            }
+            nome
+        }
+        aggiornaCampoInventario(bobinaId, "foto", nome)
+        _stato.update { it.copy(messaggio = if (uri != null) "Foto aggiornata: il PC la registra entro un minuto"
+            else "Foto tolta: il PC la cancella entro un minuto") }
     }
 
     /** Invia la nota al PC (che la registra entro un minuto) e la mostra subito sul telefono. */
@@ -291,17 +326,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ClientCloud(archivio.urlScript, archivio.codiceSegreto)
                         .chiama("salva_nota", JSONObject().put("bobina_id", bobinaId).put("note", nota))
                 }
-                runCatching {
-                    val inv = JSONObject(archivio.inventarioJson ?: return@runCatching)
-                    val arr = inv.getJSONArray("bobine")
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        if (o.optLong("id") == bobinaId) o.put("note", nota)
-                    }
-                    archivio.inventarioJson = inv.toString()
-                }
-                _stato.update { it.copy(inventario = archivio.inventario(),
-                    messaggio = "Nota inviata: il PC la registra entro un minuto") }
+                aggiornaCampoInventario(bobinaId, "note", nota)
+                _stato.update { it.copy(messaggio = "Nota inviata: il PC la registra entro un minuto") }
             } catch (e: Exception) {
                 val msg = e.message ?: e.toString()
                 _stato.update { it.copy(messaggio = if ("Azione sconosciuta" in msg)

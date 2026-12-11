@@ -424,6 +424,28 @@ def set_foto(bobina_id: int, nome: str) -> None:
         conn.execute("UPDATE bobine SET foto = ? WHERE id = ?", (nome or "", bobina_id))
 
 
+def sostituisci_foto(bobina_id: int, nuova: str) -> bool:
+    """Foto cambiata o tolta dal telefono. La foto precedente va cancellata (locale subito, Drive alla
+    prossima sincronizzazione). Se la bobina non e' piu' attiva, e' la nuova foto a essere scartata.
+    Restituisce True se la bobina e' stata aggiornata."""
+    nuova = nuova if nome_foto_valido(nuova) else ""
+    da_eliminare = ""
+    with connessione() as conn:
+        r = conn.execute("SELECT foto, attiva FROM bobine WHERE id = ?", (bobina_id,)).fetchone()
+        if r is None or not r["attiva"]:
+            da_eliminare, aggiornata = nuova, False
+        else:
+            vecchia = r["foto"] or ""
+            conn.execute("UPDATE bobine SET foto = ? WHERE id = ?", (nuova, bobina_id))
+            da_eliminare, aggiornata = (vecchia if vecchia != nuova else ""), True
+        if da_eliminare:
+            conn.execute("INSERT OR IGNORE INTO foto_da_eliminare (nome, data_ora) VALUES (?, ?)",
+                         (da_eliminare, _adesso()))
+    if da_eliminare:
+        elimina_foto_locale(da_eliminare)
+    return aggiornata
+
+
 def percorso_foto_locale(nome: str) -> str:
     return os.path.join(CARTELLA_FOTO, nome) if nome_foto_valido(nome) else ""
 

@@ -19,6 +19,7 @@
  *  - foto/<id>.jpg          foto dell'etichetta scattata dal telefono (cancellata quando la bobina e' esaurita)
  *  - esiti.json             numeri assegnati dal PC alle bobine importate (ultimi 200)
  *  - note/<bobina>.json     note scritte dal telefono, in attesa che il PC le registri
+ *  - cambi_foto/<bobina>.json  foto cambiata o tolta dal telefono, in attesa che il PC la registri
  *
  * Se modifichi lo script dopo il primo deployment: "Gestisci deployment" -> matita -> Versione "Nuova versione".
  */
@@ -77,6 +78,12 @@ function doPost(e) {
         return risposta_({ ok: true, note: leggiNote_() });
       case "conferma_note":
         return risposta_(confermaNote_(dati.bobine || []));
+      case "imposta_foto":
+        return risposta_(impostaFoto_(dati));
+      case "leggi_cambi_foto":
+        return risposta_({ ok: true, cambi: leggiCartellaJson_("cambi_foto") });
+      case "conferma_cambi_foto":
+        return risposta_(confermaCambiFoto_(dati.bobine || []));
       default:
         return risposta_({ ok: false, errore: "Azione sconosciuta: " + dati.azione });
     }
@@ -175,7 +182,11 @@ function salvaNota_(dati) {
 }
 
 function leggiNote_() {
-  var it = sottocartella_("note").getFiles();
+  return leggiCartellaJson_("note");
+}
+
+function leggiCartellaJson_(nomeCartella) {
+  var it = sottocartella_(nomeCartella).getFiles();
   var out = [];
   while (it.hasNext()) {
     var f = it.next();
@@ -188,6 +199,33 @@ function leggiNote_() {
 
 function confermaNote_(bobine) {
   var cartella = sottocartella_("note");
+  bobine.forEach(function (id) {
+    id = parseInt(id, 10);
+    if (id > 0) eliminaFile_(cartella, id + ".json");
+  });
+  return { ok: true };
+}
+
+// Foto cambiata (foto_jpeg_base64) o tolta (vuoto) dal telefono per una bobina gia' registrata.
+function impostaFoto_(dati) {
+  var id = parseInt(dati.bobina_id, 10);
+  if (!(id > 0)) return { ok: false, errore: "bobina_id mancante" };
+  var cambi = sottocartella_("cambi_foto");
+  var foto = sottocartella_("foto");
+  // un cambio precedente non ancora registrato dal PC viene sostituito: la sua foto non serve piu'
+  var prima = leggiJson_(cambi, id + ".json", null);
+  if (prima && nomeFoto_(prima.foto)) eliminaFile_(foto, prima.foto);
+  var nome = "";
+  if (dati.foto_jpeg_base64) {
+    nome = "b" + id + "_" + Utilities.formatDate(new Date(), "UTC", "yyyyMMddHHmmss") + ".jpg";
+    foto.createFile(Utilities.newBlob(Utilities.base64Decode(dati.foto_jpeg_base64), "image/jpeg", nome));
+  }
+  scriviJson_(cambi, id + ".json", { bobina_id: id, foto: nome, data: new Date().toISOString() });
+  return { ok: true, foto: nome };
+}
+
+function confermaCambiFoto_(bobine) {
+  var cartella = sottocartella_("cambi_foto");
   bobine.forEach(function (id) {
     id = parseInt(id, 10);
     if (id > 0) eliminaFile_(cartella, id + ".json");

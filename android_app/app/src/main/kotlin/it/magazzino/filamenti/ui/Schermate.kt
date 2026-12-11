@@ -56,6 +56,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.AlertDialog
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -233,15 +236,48 @@ private sealed interface StatoFoto {
     data class Errore(val messaggio: String) : StatoFoto
 }
 
+private fun messaggioCloud(e: Exception): String {
+    val m = e.message ?: e.toString()
+    return if ("Azione sconosciuta" in m)
+        "Lo script su Google Drive è ancora la versione vecchia: aggiornalo (Gestisci deployment → matita → Nuova versione)."
+    else m
+}
+
 /** Dettagli di una bobina: foto scattata col telefono e note (sincronizzate col PC). */
 @Composable
 private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
     var note by rememberSaveable(b.id) { mutableStateOf(b.note) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var inInvioFoto by remember { mutableStateOf(false) }
+    var erroreFoto by remember { mutableStateOf<String?>(null) }
+    var confermaTogli by remember { mutableStateOf(false) }
+    fun cambiaFoto(uri: Uri?) {
+        inInvioFoto = true; erroreFoto = null
+        scope.launch {
+            try { vm.impostaFoto(b.id, uri) } catch (e: Exception) { erroreFoto = messaggioCloud(e) }
+            inInvioFoto = false
+        }
+    }
+    var uriScatto by remember { mutableStateOf<Uri?>(null) }
+    val scatta = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) uriScatto?.let { cambiaFoto(it) }
+    }
+    val galleria = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { cambiaFoto(it) }
+    }
+    if (confermaTogli) AlertDialog(
+        onDismissRequest = { confermaTogli = false },
+        title = { Text("Togliere la foto?") },
+        text = { Text("La foto viene cancellata anche dal PC e da Google Drive.") },
+        confirmButton = { TextButton(onClick = { confermaTogli = false; cambiaFoto(null) }) { Text("Togli") } },
+        dismissButton = { TextButton(onClick = { confermaTogli = false }) { Text("Annulla") } },
+    )
     val foto by produceState<StatoFoto>(StatoFoto.Caricamento, b.foto) {
         value = if (b.foto.isBlank()) StatoFoto.Assente else try {
             vm.leggiFoto(b.foto)?.let { StatoFoto.Pronta(it) } ?: StatoFoto.Assente
         } catch (e: Exception) {
-            StatoFoto.Errore(e.message ?: e.toString())
+            StatoFoto.Errore(messaggioCloud(e))
         }
     }
     Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -267,6 +303,25 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                         is StatoFoto.Pronta -> Image(f.bitmap.asImageBitmap(), "Foto della bobina",
                             Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
                     }
+                    if (inInvioFoto) Box(Modifier.matchParentSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)); Text("Invio foto...")
+                        }
+                    }
+                }
+                erroreFoto?.let { Text(it, color = Color(0xFFE57373), fontSize = 13.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = {
+                        val f = File(ctx.cacheDir, "foto").apply { mkdirs() }.let { File(it, "dettaglio.jpg") }
+                        val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                        uriScatto = u
+                        scatta.launch(u)
+                    }, enabled = !inInvioFoto, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("📷 Scatta") }
+                    OutlinedButton(onClick = {
+                        galleria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, enabled = !inInvioFoto, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Galleria") }
+                    OutlinedButton(onClick = { confermaTogli = true }, enabled = !inInvioFoto && b.foto.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Togli") }
                 }
                 Text("Note", fontWeight = FontWeight.Bold)
                 OutlinedTextField(note, { note = it.take(2000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp),

@@ -187,8 +187,9 @@ class SincroniaCloud(threading.Thread):
         importate = self._importa_nuove(url, token)
         self.script_da_aggiornare = False
         note = self._importa_note(url, token)
+        foto = self._importa_cambi_foto(url, token)
         self._elimina_foto(url, token)
-        self._pubblica_inventario(url, token, forza=importate > 0 or note > 0)
+        self._pubblica_inventario(url, token, forza=importate > 0 or note > 0 or foto > 0)
         testo = f"OK — ultimo controllo {datetime.now().strftime('%H:%M:%S')}"
         if self.script_da_aggiornare:
             testo += " — aggiorna lo script su Google Drive per note e foto"
@@ -253,6 +254,35 @@ class SincroniaCloud(threading.Thread):
                 self.coda.put(("log", msg))
             fatte.append(bid)   # bobine esaurite: la nota viene scartata
         chiama(url, token, "conferma_note", bobine=fatte)
+        self.coda.put(("db_changed",))
+        return len(fatte)
+
+    def _importa_cambi_foto(self, url, token) -> int:
+        """Foto cambiate o tolte dal telefono su bobine gia' registrate."""
+        try:
+            cambi = chiama(url, token, "leggi_cambi_foto").get("cambi") or []
+        except ErroreCloud as e:
+            if _azione_mancante(e):
+                self.script_da_aggiornare = True
+                return 0
+            raise
+        if not cambi:
+            return 0
+        fatte = []
+        for c in cambi:
+            try:
+                bid = int(c.get("bobina_id"))
+            except (TypeError, ValueError):
+                continue
+            nuova = str(c.get("foto") or "")
+            if db.sostituisci_foto(bid, nuova):
+                b = db.get_bobina(bid)
+                azione = "cambiata" if nuova else "tolta"
+                msg = f"Foto della bobina #{b['numero_bobina']:02d} {azione} dal telefono"
+                log.info(msg)
+                self.coda.put(("log", msg))
+            fatte.append(bid)
+        chiama(url, token, "conferma_cambi_foto", bobine=fatte)
         self.coda.put(("db_changed",))
         return len(fatte)
 

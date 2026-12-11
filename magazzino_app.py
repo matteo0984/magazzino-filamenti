@@ -1291,6 +1291,10 @@ class DialogDettagli(ctk.CTkToplevel):
         if not self.winfo_exists():
             return
         if esito == "errore":
+            if "Azione sconosciuta" in valore:
+                valore = ("Lo script su Google Drive e' ancora la versione vecchia.\n"
+                          "Incolla il nuovo MagazzinoSync.gs e pubblicalo con\n"
+                          "Gestisci deployment -> matita -> Versione: Nuova versione.")
             self.lbl_foto.configure(text=f"Foto non disponibile:\n{valore}")
             return
         if not valore:

@@ -281,9 +281,13 @@ Nella scheda Magazzino tocca una bobina (o **📷 Dettagli**) per vedere la foto
 Premi **Salva note**: arrivano al PC entro circa un minuto. Se modifichi la stessa nota su PC e telefono, vale
 l'ultima modifica.
 
-> Hai pubblicato lo script prima della versione 1.3? Copia di nuovo `MagazzinoSync.gs` nell'editor (rimettendo il
+Sotto la foto ci sono **📷 Scatta**, **Galleria** e **Togli**: puoi aggiungere, sostituire o togliere la foto anche
+di una bobina già registrata. La foto precedente viene cancellata dal PC e da Google Drive.
+
+> Hai pubblicato lo script prima della versione 1.4? Copia di nuovo `MagazzinoSync.gs` nell'editor (rimettendo il
 > tuo CODICE_SEGRETO), poi *Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione*.
-> Senza questo passaggio note e foto non si sincronizzano; il resto continua a funzionare.
+> Senza questo passaggio note e foto non si sincronizzano (compare "Azione sconosciuta" o l'avviso di aggiornare lo
+> script); il resto continua a funzionare. Solo salvare non basta: serve la **Nuova versione** del deployment.
 
 ---
 

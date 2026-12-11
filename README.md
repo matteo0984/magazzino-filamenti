@@ -45,6 +45,7 @@ anche fuori casa, con i dati mobili.
 - Sul telefono vedi sempre l'elenco delle bobine con i grammi residui, anche senza connessione (ultimo elenco
   scaricato).
 - Tocca una bobina per aprire i **Dettagli**: vedi la foto e scrivi o modifichi le note, che arrivano al PC.
+  Puoi anche scattare una nuova foto, sceglierla dalla galleria o toglierla, anche per bobine già registrate.
 
 ---
 
