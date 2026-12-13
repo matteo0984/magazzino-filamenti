@@ -251,11 +251,11 @@ private fun CardBobina(b: Bobina, onDettagli: () -> Unit, onElimina: () -> Unit)
             }
             Spacer(Modifier.width(6.dp))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.width(84.dp).clip(RoundedCornerShape(8.dp)).background(Card2).clickable { onDettagli() }
+                Row(Modifier.width(84.dp).clip(RoundedCornerShape(8.dp)).background(Arancione).clickable { onDettagli() }
                     .padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
-                    if (b.foto.isNotBlank()) { IconaFotocamera(Modifier.size(14.dp), Arancione); Spacer(Modifier.width(3.dp)) }
-                    Text("Dettagli", fontSize = 12.sp, color = Arancione)
+                    if (b.foto.isNotBlank()) { IconaFotocamera(Modifier.size(14.dp), Color.White); Spacer(Modifier.width(3.dp)) }
+                    Text("Dettagli", fontSize = 12.sp, color = Color.White)
                 }
                 Text("Elimina", Modifier.width(84.dp).clip(RoundedCornerShape(8.dp)).background(Card2).clickable { onElimina() }
                     .padding(vertical = 5.dp), fontSize = 12.sp, color = Rosso,
