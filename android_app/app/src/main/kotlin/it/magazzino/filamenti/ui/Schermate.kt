@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
@@ -449,12 +451,16 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
             StatoFoto.Errore(messaggioCloud(e))
         }
     }
+    var fotoIngrandita by remember { mutableStateOf(false) }
+    (foto as? StatoFoto.Pronta)?.let { f ->
+        if (fotoIngrandita) FotoAPienoSchermo(f.bitmap, onChiudi = { fotoIngrandita = false })
+    }
     Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Card(Modifier.fillMaxWidth(0.94f).padding(vertical = 24.dp),
             colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(22.dp).clip(CircleShape).background(colore(b.coloreHex)).border(1.dp, Color.Gray, CircleShape))
+                    DisegnoBobina(b.coloreHex, Modifier.size(width = 36.dp, height = 44.dp))
                     Spacer(Modifier.width(10.dp))
                     Text("#%02d  %s".format(b.numero, b.descrizione), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Arancione)
                 }
@@ -470,7 +476,8 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                         StatoFoto.Assente -> Text("Nessuna foto per questa bobina", Modifier.padding(16.dp), color = TestoSecondario)
                         is StatoFoto.Errore -> Text("Foto non disponibile: ${f.messaggio}", Modifier.padding(16.dp), color = Color(0xFFE57373))
                         is StatoFoto.Pronta -> Image(f.bitmap.asImageBitmap(), "Foto della bobina",
-                            Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
+                            Modifier.fillMaxWidth().heightIn(max = 360.dp).clickable { fotoIngrandita = true },
+                            contentScale = ContentScale.Fit)
                     }
                     if (inInvioFoto) Box(Modifier.matchParentSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -478,6 +485,7 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                         }
                     }
                 }
+                if (foto is StatoFoto.Pronta) Text("Tocca la foto per ingrandirla", color = TestoSecondario, fontSize = 11.sp)
                 erroreFoto?.let { Text(it, color = Color(0xFFE57373), fontSize = 13.sp) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = {
@@ -516,6 +524,51 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                         colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Salva note") }
                 }
             }
+        }
+    }
+}
+
+/** Foto della bobina a tutto schermo: due dita per ingrandire, doppio tocco per zoom 3× / normale, trascina per spostarla. */
+@Composable
+private fun FotoAPienoSchermo(bitmap: android.graphics.Bitmap, onChiudi: () -> Unit) {
+    var scala by remember { mutableStateOf(1f) }
+    var spost by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var area by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // Lo spostamento è limitato perché la foto ingrandita non esca dallo schermo.
+    fun limita(o: androidx.compose.ui.geometry.Offset, s: Float): androidx.compose.ui.geometry.Offset {
+        val mx = area.width * (s - 1f) / 2f; val my = area.height * (s - 1f) / 2f
+        return androidx.compose.ui.geometry.Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    Dialog(onDismissRequest = onChiudi, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .onSizeChanged { area = it }
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { p ->
+                    if (scala > 1f) { scala = 1f; spost = androidx.compose.ui.geometry.Offset.Zero }
+                    else {  // ingrandisce attorno al punto toccato
+                        scala = 3f
+                        val centro = androidx.compose.ui.geometry.Offset(area.width / 2f, area.height / 2f)
+                        spost = limita((centro - p) * 2f, 3f)
+                    }
+                })
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val s = (scala * zoom).coerceIn(1f, 6f)
+                    scala = s
+                    spost = limita(spost + pan, s)
+                }
+            }) {
+            Image(bitmap.asImageBitmap(), "Foto della bobina",
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scala; scaleY = scala; translationX = spost.x; translationY = spost.y
+                }, contentScale = ContentScale.Fit)
+            Text("✕", Modifier.align(Alignment.TopEnd).padding(16.dp).clip(CircleShape)
+                .background(Color(0x99000000)).clickable { onChiudi() }.padding(horizontal = 14.dp, vertical = 8.dp),
+                color = Color.White, fontSize = 22.sp)
+            Text("Due dita per ingrandire · doppio tocco per zoom", Modifier.align(Alignment.BottomCenter).padding(20.dp)
+                .clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 6.dp),
+                color = Color.White, fontSize = 12.sp)
         }
     }
 }

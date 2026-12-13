@@ -43,6 +43,8 @@ val TRADUZIONI: Map<String, Array<String>> = hashMapOf(
     "Scatta" to arrayOf("Take photo", "Hacer foto", "Prendre", "Aufnehmen"),
     "Galleria" to arrayOf("Gallery", "Galería", "Galerie", "Galerie"),
     "Togli" to arrayOf("Remove", "Quitar", "Retirer", "Entfernen"),
+    "Tocca la foto per ingrandirla" to arrayOf("Tap the photo to enlarge it", "Toca la foto para ampliarla", "Touchez la photo pour l'agrandir", "Foto antippen zum Vergrößern"),
+    "Due dita per ingrandire · doppio tocco per zoom" to arrayOf("Pinch to zoom · double-tap to zoom", "Pellizca para ampliar · doble toque para zoom", "Pincez pour agrandir · double toucher pour zoomer", "Mit zwei Fingern vergrößern · Doppeltippen zum Zoomen"),
     "La lingua cambia al prossimo avvio del programma. Riavviarlo adesso?" to arrayOf("The language changes the next time the program starts. Restart it now?", "El idioma cambia la próxima vez que se inicie el programa. ¿Reiniciarlo ahora?", "La langue change au prochain démarrage du programme. Le redémarrer maintenant ?", "Die Sprache ändert sich beim nächsten Programmstart. Jetzt neu starten?"),
     "Lingua dell'interfaccia" to arrayOf("Interface language", "Idioma de la interfaz", "Langue de l'interface", "Sprache der Oberfläche"),
     "Tutti i tipi" to arrayOf("All types", "Todos los tipos", "Tous les types", "Alle Typen"),
