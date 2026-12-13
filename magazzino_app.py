@@ -2257,7 +2257,7 @@ class MagazzinoApp(ctk.CTk):
             az.grid(row=0, column=3, rowspan=3, padx=10, pady=6)
             kw = dict(height=30, width=110, fg_color=COLORE_CARD_2, hover_color="#444444")
             ctk.CTkButton(az, text="Dettagli", command=lambda: self._apri_dettagli(b),
-                          **(kw | {"fg_color": "#4A3020", "hover_color": "#5C3A24"})).pack(side="left", padx=3)
+                          **(kw | {"fg_color": COLORE_ACCENTO, "hover_color": COLORE_ACCENTO_HOVER})).pack(side="left", padx=3)
             ctk.CTkButton(az, text="Elimina", command=lambda: self._elimina(b),
                           **(kw | {"hover_color": COLORE_KO})).pack(side="left", padx=3)
 
