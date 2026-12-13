@@ -309,7 +309,14 @@ private fun BarraLivello(frazione: Double) {
         .background(Color(0xFF4A4A4A)), contentAlignment = Alignment.Center) {
         if (f > 0f) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(f)
             .clip(RoundedCornerShape(9.dp)).background(colore))
-        Text("%d%%".format((f * 100).roundToInt()), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        // Altezza riga = dimensione carattere e senza padding del font: il testo resta al centro della barra.
+        Text("%d%%".format((f * 100).roundToInt()), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            style = androidx.compose.ui.text.TextStyle(
+                lineHeight = 11.sp,
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)))
     }
 }
 
