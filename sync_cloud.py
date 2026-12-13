@@ -11,6 +11,7 @@ Impostazioni salvate nella tabella `impostazioni`: cloud_url, cloud_token.
 """
 
 import base64
+import re
 import hashlib
 import json
 import logging
@@ -138,6 +139,37 @@ def scarica_foto(nome: str) -> str:
     return percorso
 
 
+def applica_operazione(op: dict) -> str:
+    """Applica una modifica arrivata dal telefono e restituisce il messaggio per il registro
+    ("" se la bobina non esiste piu': l'operazione viene scartata)."""
+    try:
+        bid = int(op.get("bobina_id"))
+    except (TypeError, ValueError):
+        return ""
+    b = db.get_bobina(bid)
+    if not b or not b["attiva"]:
+        return ""
+    num = f"#{b['numero_bobina']:02d}"
+    tipo = str(op.get("tipo") or "")
+    if tipo == "elimina":
+        db.elimina_bobina(bid)
+        nome = " ".join(p for p in (b["marca"], b["materiale"], b["colore_nome"]) if p)
+        return f"Bobina {num} {nome} eliminata dal telefono: numero di nuovo libero"
+    if tipo == "ricalibra":
+        lordo = _num(op.get("peso_lordo_g"), None)
+        if lordo is None:
+            return ""
+        nuovo = db.ricalibra_peso_lordo(bid, lordo)
+        return f"Bobina {num} ricalibrata dal telefono: {float(b['peso_residuo_g'] or 0):.1f} -> {nuovo:.1f} g"
+    if tipo == "essiccata":
+        data = str(op.get("giorno") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", data):
+            data = datetime.now().strftime("%Y-%m-%d")
+        db.segna_essiccata(bid, data)
+        return f"Bobina {num} segnata come essiccata il {data} dal telefono"
+    return f"Modifica dal telefono non riconosciuta ({tipo}): aggiorna il programma del PC"
+
+
 def _azione_mancante(e: Exception) -> bool:
     """Script su Drive ancora alla versione precedente (senza note/foto)."""
     return "Azione sconosciuta" in str(e)
@@ -188,11 +220,12 @@ class SincroniaCloud(threading.Thread):
         self.script_da_aggiornare = False
         note = self._importa_note(url, token)
         foto = self._importa_cambi_foto(url, token)
+        operazioni = self._importa_operazioni(url, token)
         self._elimina_foto(url, token)
-        self._pubblica_inventario(url, token, forza=importate > 0 or note > 0 or foto > 0)
+        self._pubblica_inventario(url, token, forza=importate > 0 or note > 0 or foto > 0 or operazioni > 0)
         testo = f"OK — ultimo controllo {datetime.now().strftime('%H:%M:%S')}"
         if self.script_da_aggiornare:
-            testo += " — aggiorna lo script su Google Drive per note e foto"
+            testo += " — aggiorna lo script su Google Drive (note, foto e modifiche dal telefono)"
         self._stato(testo)
 
     def _importa_nuove(self, url, token) -> int:
@@ -283,6 +316,35 @@ class SincroniaCloud(threading.Thread):
                 self.coda.put(("log", msg))
             fatte.append(bid)
         chiama(url, token, "conferma_cambi_foto", bobine=fatte)
+        self.coda.put(("db_changed",))
+        return len(fatte)
+
+    def _importa_operazioni(self, url, token) -> int:
+        """Modifiche fatte dal telefono: elimina, ricalibra, essiccata (in ordine di data)."""
+        try:
+            ops = chiama(url, token, "leggi_operazioni").get("operazioni") or []
+        except ErroreCloud as e:
+            if _azione_mancante(e):
+                self.script_da_aggiornare = True
+                return 0
+            raise
+        if not ops:
+            return 0
+        fatte = []
+        for op in sorted(ops, key=lambda o: str(o.get("data") or "")):
+            oid = str(op.get("id") or "")
+            if not oid:
+                continue
+            try:
+                msg = applica_operazione(op)
+            except Exception as e:
+                log.exception("Operazione dal telefono non applicata: %s", op)
+                msg = f"Modifica dal telefono non applicata: {e}"
+            if msg:
+                log.info(msg)
+                self.coda.put(("log", msg))
+            fatte.append(oid)
+        chiama(url, token, "conferma_operazioni", id=fatte)
         self.coda.put(("db_changed",))
         return len(fatte)
 

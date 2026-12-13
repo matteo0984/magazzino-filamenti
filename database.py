@@ -26,6 +26,13 @@ else:
 DB_PATH = os.path.join(BASE_DIR, "magazzino_filamenti.db")
 
 MATERIALI = ["PLA", "PETG", "ASA", "ABS", "PA12", "PC", "TPU", "ALTRO"]
+
+# Marche di filamento piu' diffuse, per il filtro del magazzino (si aggiungono quelle gia' presenti)
+MARCHE_PRINCIPALI = [
+    "Prusament", "Bambu Lab", "eSUN", "Polymaker", "Elegoo", "Sunlu", "Creality", "Anycubic",
+    "Eryone", "Overture", "Jayo", "Kingroon", "Geeetech", "Fiberlogy", "Extrudr", "ColorFabb",
+    "Fillamentum", "Spectrum", "Formfutura", "3DJake", "Das Filament", "Sovol", "R3D",
+]
 STATI_PRENOTAZIONE = ("IN_ATTESA", "IN_CORSO", "COMPLETATA", "INTERROTTA")
 MINUTI_VALIDITA_PRENOTAZIONE = 30
 
@@ -192,8 +199,13 @@ def init_db() -> None:
                    WHERE attiva = 1 AND (foto IS NULL OR foto = '')
                      AND id IN (SELECT bobina_id FROM import_telefono)""")
             conn.execute("INSERT INTO impostazioni (chiave, valore) VALUES ('foto_collegate', '1')")
+        # Le bobine non vengono piu' archiviate ma eliminate: tolgo quelle archiviate in passato
+        # (lo storico consumi conserva il numero della bobina e resta).
+        conn.execute("UPDATE stampanti SET bobina_attiva_id = NULL WHERE bobina_attiva_id IN "
+                     "(SELECT id FROM bobine WHERE attiva = 0)")
+        conn.execute("DELETE FROM bobine WHERE attiva = 0")
         # Le stampanti non sono piu' pre-caricate: l'utente le aggiunge dalla scheda
-        # Stampanti Live ("+ Aggiungi stampante"). Quelle gia' presenti restano.
+        # Stampanti ("+ Aggiungi stampante"). Quelle gia' presenti restano.
 
 
 # ---------------------------------------------------------------------------
@@ -321,14 +333,28 @@ def get_bobina(bobina_id) -> dict:
         return _row(conn.execute("SELECT * FROM bobine WHERE id = ?", (bobina_id,)).fetchone())
 
 
-def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None) -> list:
+def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None, marca: str = None) -> list:
     sql = "SELECT * FROM bobine WHERE 1=1"
     params = []
     if solo_attive:
         sql += " AND attiva = 1"
-    if materiale and materiale != "Tutti":
+    if materiale == "Altri":
+        # voce "Altri" del filtro: materiale ALTRO o comunque non tra quelli in elenco
+        principali = [m for m in MATERIALI if m != "ALTRO"]
+        sql += " AND UPPER(TRIM(COALESCE(materiale, ''))) NOT IN (" + ", ".join("?" * len(principali)) + ")"
+        params += principali
+    elif materiale and materiale not in ("Tutti", "Tutti i tipi"):
         sql += " AND materiale = ?"
         params.append(materiale)
+    if marca == "Altre":
+        # marche non comprese tra le principali (anche bobine senza marca)
+        for m in MARCHE_PRINCIPALI:
+            sql += " AND LOWER(TRIM(COALESCE(marca, ''))) NOT LIKE LOWER(?) || '%'"
+            params.append(m)
+    elif marca and marca != "Tutte le marche":
+        # senza distinguere maiuscole/minuscole: "ESun" e "eSUN" sono la stessa marca
+        sql += " AND LOWER(TRIM(marca)) LIKE LOWER(?) || '%'"
+        params.append(marca.strip())
     if testo:
         like = f"%{testo.strip()}%"
         sql += (" AND (marca LIKE ? OR colore_nome LIKE ? OR materiale LIKE ?"
@@ -337,6 +363,12 @@ def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None)
     sql += " ORDER BY attiva DESC, numero_bobina ASC, id DESC"
     with connessione() as conn:
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def get_marche_filtro() -> list:
+    """Voci del filtro marca: le marche principali in ordine alfabetico e, in fondo, "Altre"
+    (le bobine di marche non in elenco)."""
+    return sorted(MARCHE_PRINCIPALI, key=str.lower) + ["Altre"]
 
 
 def get_bobine_attive() -> list:
@@ -383,22 +415,27 @@ def segna_essiccata(bobina_id: int, data: str = None) -> None:
         conn.execute("UPDATE bobine SET ultima_essiccazione = ? WHERE id = ?", (data, bobina_id))
 
 
-def marca_esaurita(bobina_id: int) -> None:
-    """Archivia la bobina (attiva=0): il numero torna libero, lo storico resta.
-    Note e foto vengono cancellate per non occupare spazio: la foto locale subito,
-    quella su Google Drive alla prossima sincronizzazione (tabella foto_da_eliminare)."""
+def elimina_bobina(bobina_id: int):
+    """Elimina definitivamente la bobina: dati, note e foto (locale subito, su Google Drive alla
+    prossima sincronizzazione, tabella foto_da_eliminare). Il numero torna libero; lo storico
+    consumi resta, perche' conserva gia' il numero della bobina. Restituisce la bobina eliminata
+    (dict) oppure None se non esisteva."""
     with connessione() as conn:
-        r = conn.execute("SELECT foto FROM bobine WHERE id = ?", (bobina_id,)).fetchone()
-        foto = (r["foto"] if r else "") or ""
-        conn.execute("UPDATE bobine SET attiva = 0, note = '', foto = '' WHERE id = ?", (bobina_id,))
-        conn.execute(
-            "UPDATE stampanti SET bobina_attiva_id = NULL WHERE bobina_attiva_id = ?", (bobina_id,)
-        )
+        r = conn.execute("SELECT * FROM bobine WHERE id = ?", (bobina_id,)).fetchone()
+        if r is None:
+            return None
+        b = dict(r)
+        conn.execute("DELETE FROM bobine WHERE id = ?", (bobina_id,))
+        conn.execute("UPDATE stampanti SET bobina_attiva_id = NULL WHERE bobina_attiva_id = ?", (bobina_id,))
+        conn.execute("UPDATE stampe_da_confermare SET bobina_proposta_id = NULL WHERE bobina_proposta_id = ?",
+                     (bobina_id,))
+        foto = b.get("foto") or ""
         if foto:
             conn.execute("INSERT OR IGNORE INTO foto_da_eliminare (nome, data_ora) VALUES (?, ?)",
                          (foto, _adesso()))
     if foto:
         elimina_foto_locale(foto)
+    return b
 
 
 # ---------------------------------------------------------------------------

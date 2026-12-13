@@ -1,7 +1,10 @@
 # Guida alla configurazione
 
+[English](CONFIGURATION_GUIDE.md) · **Italiano**
+
 Questa guida spiega come configurare **Magazzino Filamenti** dall'inizio alla fine. Si fa una volta sola; ogni
-parte dice dove trovare i dati che servono.
+parte dice dove trovare i dati che servono. I nomi dei pulsanti sono quelli dell'interfaccia in italiano: al primo
+avvio i programmi sono in inglese, vedi la [parte 1](#1-programma-per-windows) per cambiare lingua.
 
 | Parte | Serve per | Obbligatoria? | Tempo |
 |---|---|---|---|
@@ -11,7 +14,7 @@ parte dice dove trovare i dati che servono.
 | [4. Codice segreto](#4-codice-segreto) | Proteggere lo script Google | Per l'app Android | 1 min |
 | [5. Script su Google Drive](#5-script-su-google-drive-apps-script) | Collegare PC e telefono | Per l'app Android | 5 min |
 | [6. Chiave Gemini](#6-chiave-gemini-gratuita) | Lettura automatica delle etichette | Per l'app Android | 2 min |
-| [7. App Android](#7-app-android) | Registrare bobine e vedere il magazzino dal telefono | Facoltativa | 3 min |
+| [7. App Android](#7-app-android) | Registrare bobine e gestire il magazzino dal telefono | Facoltativa | 3 min |
 
 In fondo trovi [a cosa serve ogni parametro](#a-cosa-serve-ogni-parametro) e la
 [soluzione ai problemi più comuni](#problemi-comuni).
@@ -30,14 +33,21 @@ In fondo trovi [a cosa serve ogni parametro](#a-cosa-serve-ogni-parametro) e la
      **Ulteriori informazioni**, poi **Esegui comunque**.
    - Qualche antivirus segnala per errore i programmi creati con PyInstaller. Se non ti fidi, usa il codice
      sorgente con Python (vedi il README).
-4. Si apre il programma, con tre schede: **Stampanti Live**, **Magazzino Bobine**, **Storico & Impostazioni**.
+4. Si apre il programma, con tre schede: **Magazzino Bobine**, **Stampanti**, **Storico & Impostazioni**.
 
-**Prime bobine.** Nella scheda *Magazzino Bobine* premi **+ Nuova Bobina**. Il programma propone il primo numero
-libero: scrivilo col pennarello sulla flangia della bobina.
+**Lingua.** Il programma parte in inglese. Apri la scheda *History & Settings*, nel menu **Language** scegli
+**Italiano** e conferma il riavvio. Lingue disponibili: English, Español, Français, Deutsch, Italiano.
 
-**Dettagli di una bobina.** Il pulsante **Dettagli** su ogni scheda mostra la foto dell'etichetta (se la bobina è
-stata registrata dal telefono) e un campo per le note. Con **Esaurita / Libera Numero** note e foto vengono
-cancellate, dal PC subito e da Google Drive alla sincronizzazione successiva.
+**Prime bobine.** Nella scheda *Magazzino Bobine* premi **Nuova Bobina**. Il programma propone il primo numero
+libero: scrivilo col pennarello sulla flangia della bobina. Il colore si sceglie cliccando sul disegno della bobina
+(colori rapidi, scala cromatica o codice HEX).
+
+**Elenco bobine.** In alto puoi cercare per marca, colore o numero e filtrare per **materiale** e **marca**
+(*Altre* mostra le marche non in elenco). Ogni bobina ha due pulsanti:
+- **Dettagli:** foto dell'etichetta (se la bobina è stata registrata dal telefono), note, **Ricalibra Bilancia**
+  (inserisci il peso lordo sulla bilancia, la tara viene sottratta) ed **Essiccata Oggi**.
+- **Elimina:** dopo una conferma cancella la bobina, le note e la foto (dal PC subito, da Google Drive alla
+  sincronizzazione successiva). Il numero torna libero; lo storico dei consumi resta.
 
 **Chiusura e avvio automatico.**
 - La X della finestra nasconde il programma vicino all'orologio. Per chiuderlo davvero, fai clic destro
@@ -52,14 +62,15 @@ cancellate, dal PC subito e da Google Drive alla sincronizzazione successiva.
 Il programma chiede lo stato alle stampanti direttamente sulla rete di casa. Puoi aggiungere quante stampanti vuoi,
 Prusa o Klipper.
 
-1. Nella scheda **Stampanti Live** premi **+ Aggiungi stampante**.
+1. Nella scheda **Stampanti** premi **+ Aggiungi stampante**.
 2. Scrivi un **nome** a piacere. Conviene che contenga il modello (es. `Prusa CORE One+`, `Prusa MK4S`,
    `Voron 2.4`): così il controllo prima dell'invio preseleziona da solo la stampante giusta.
 3. Scegli il **tipo**: **Prusa (PrusaLink)** oppure **Klipper (Moonraker)**.
 4. Compila i campi (vedi le tabelle sotto), premi **Testa connessione** e poi **Salva**.
 
-Ogni stampante compare come una scheda. Per cambiare IP o password, o per eliminarla, usa l'icona
-dell'**ingranaggio** sulla sua scheda. Se elimini una stampante, il suo storico consumi resta.
+Ogni stampante compare come una scheda con stato, file, avanzamento e bobina montata. Per cambiare IP o password, o
+per eliminarla, usa l'icona dell'**ingranaggio** sulla sua scheda. Se elimini una stampante, il suo storico consumi
+resta.
 
 ### Prusa (PrusaLink): CORE One, MK4, XL, MINI e simili
 
@@ -128,11 +139,14 @@ Senza lo script la stampa viene comunque rilevata: a fine stampa compare la pagi
 lì la bobina usata.
 
 **Cosa succede quando invii o esporti il file (es. "Invia a Prusa Connect", "Esporta G-code"):**
-1. Si apre la finestra del programma con grammi richiesti, stampante, bobina montata e semaforo verde/rosso.
+1. Si apre il pannello di conferma con grammi richiesti, stampante (menu a tendina), bobina montata e riquadro
+   verde/rosso. Con **Cambia** apri l'elenco delle bobine, con ricerca e filtro per materiale.
 2. Scegli una delle tre azioni:
-   - **Conferma e Invia a Connect:** il programma registra la stampa e lo slicer invia il file.
-   - **Annulla Invio:** il file **non** viene inviato.
-   - **Salta controllo:** il file viene inviato senza registrare nulla.
+   - **Invia alla Stampante:** il programma registra la stampa e lo slicer invia il file.
+   - **Annulla Invio:** il file **non** viene inviato. Lo slicer mostra un messaggio d'errore: è normale, è l'unico
+     modo con cui uno script può fermare l'invio.
+   - **Continua senza scalare il filamento:** il file viene inviato senza registrare nulla.
+3. Dopo la tua risposta il programma torna com'era (per esempio nascosto vicino all'orologio).
 
 ---
 
@@ -158,14 +172,14 @@ Salvalo da qualche parte, per esempio in un password manager: ti servirà fra po
 ## 5. Script su Google Drive (Apps Script)
 
 Lo script è un piccolo programma che gira **sul tuo account Google**. Fa da "ufficio postale": il PC ci deposita
-l'elenco delle bobine, il telefono ci deposita le bobine nuove, e tutto finisce nella cartella
+l'elenco delle bobine, il telefono ci deposita le bobine nuove e le modifiche, e tutto finisce nella cartella
 `Magazzino Filamenti (sync)` del tuo Drive.
 
 ### 5.1 Crea il progetto e incolla il codice
 1. Sul PC apri **https://script.google.com** e accedi con il tuo account Google.
 2. Clicca **Nuovo progetto**. Si apre l'editor con un file `Codice.gs` che contiene `function myFunction()`.
-3. Apri il file `cloud/MagazzinoSync.gs` (dal codice sorgente o dalla pagina Releases) con il Blocco note e copia
-   tutto il contenuto.
+3. Apri il file `MagazzinoSync.gs` (dalla pagina Releases o da `cloud/` nel codice sorgente) con il Blocco note e
+   copia tutto il contenuto.
 4. Nell'editor premi **Ctrl+A** e poi **Ctrl+V**: il nuovo codice sostituisce quello esistente.
 5. Cerca la riga:
    ```js
@@ -219,6 +233,10 @@ Le modifiche al codice non vengono pubblicate da sole: vale anche se cambi solo 
 
 L'URL resta lo stesso.
 
+> **Aggiorni da una versione precedente alla 1.5?** Incolla di nuovo il nuovo `MagazzinoSync.gs` (rimettendo il tuo
+> CODICE_SEGRETO) e pubblica una **Nuova versione** come descritto sopra. Senza questo passaggio Elimina, Ricalibra
+> ed Essiccata oggi dal telefono non arrivano al PC. Solo salvare non basta.
+
 ---
 
 ## 6. Chiave Gemini (gratuita)
@@ -250,10 +268,12 @@ Questa chiave va inserita **solo nell'app Android**: il programma PC non la usa.
 3. Apri **Magazzino Filamenti**.
 
 ### 7.2 Impostazioni dell'app
-Nella scheda **Impostazioni**:
+L'app parte in inglese: nella scheda **Settings**, menu **Language**, scegli **Italiano** (cambia subito). Poi, nella
+scheda **Impostazioni**:
 
 | Campo | Cosa inserire |
 |---|---|
+| **Lingua** | La lingua dell'interfaccia. Cambia subito. |
 | **URL App web (…/exec)** | L'URL della parte 5.4, identico a quello del PC. |
 | **Codice segreto** | Il codice della parte 4, identico a quello dello script e del PC. |
 | **Chiave API Gemini** | La chiave `AIza…` della parte 6. |
@@ -262,32 +282,30 @@ Nella scheda **Impostazioni**:
 Premi **Salva**, poi **Prova connessione a Google Drive**. Nella scheda **Magazzino** deve comparire l'elenco
 delle bobine del PC.
 
-> Consiglio: manda a te stesso URL, codice e chiave via email o chat e copiali sul telefono, invece di
-> riscriverli a mano.
+> Consiglio: manda a te stesso URL, codice e chiave via email o chat e copiali sul telefono, invece di riscriverli
+> a mano.
 
 ### 7.3 Registrare una bobina nuova
-1. Apri la scheda **Nuova bobina** e tocca **📷 Fotografa etichetta**, oppure **Galleria** per una foto già
-   scattata.
-2. Gemini compila marca, materiale, variante, colore e peso netto: controlla i dati e correggili se serve.
+1. Apri la scheda **Nuova bobina** e tocca **Fotografa etichetta**, oppure **Galleria** per una foto già scattata.
+2. Gemini compila marca, materiale, variante, colore e peso netto: controlla i dati e correggili se serve. Tocca il
+   disegno della bobina per cambiare il colore.
 3. **Numero (#):** è il primo numero libero; scrivilo sulla flangia.
 4. **Peso lordo attuale:** lascialo vuoto se la bobina è nuova. Se è già usata, pesala e inserisci il peso.
 5. Premi **Invia al PC**.
 
 Entro circa un minuto (il programma PC deve essere acceso) la bobina compare nel magazzino. Se nel frattempo quel
 numero è stato occupato, il PC assegna il primo libero e il telefono ti mostra quale scrivere sulla flangia.
+L'icona in alto a destra nella scheda Magazzino mostra le bobine inviate dal telefono; **Cancella log** svuota
+l'elenco.
 
-### 7.4 Note e foto
-Nella scheda Magazzino tocca una bobina (o **📷 Dettagli**) per vedere la foto dell'etichetta e scrivere note.
-Premi **Salva note**: arrivano al PC entro circa un minuto. Se modifichi la stessa nota su PC e telefono, vale
-l'ultima modifica.
+### 7.4 Gestire le bobine dal telefono
+Nella scheda Magazzino puoi cercare e filtrare per **materiale** e **marca**. **Dettagli** apre la pagina della
+bobina:
+- **Foto:** **Scatta**, **Galleria** e **Togli** aggiungono, sostituiscono o tolgono la foto dell'etichetta.
+- **Note:** premi **Salva note**; se modifichi la stessa nota su PC e telefono, vale l'ultima modifica.
+- **Ricalibra**, **Essiccata oggi**, **Elimina:** come sul PC.
 
-Sotto la foto ci sono **📷 Scatta**, **Galleria** e **Togli**: puoi aggiungere, sostituire o togliere la foto anche
-di una bobina già registrata. La foto precedente viene cancellata dal PC e da Google Drive.
-
-> Hai pubblicato lo script prima della versione 1.4? Copia di nuovo `MagazzinoSync.gs` nell'editor (rimettendo il
-> tuo CODICE_SEGRETO), poi *Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione*.
-> Senza questo passaggio note e foto non si sincronizzano (compare "Azione sconosciuta" o l'avviso di aggiornare lo
-> script); il resto continua a funzionare. Solo salvare non basta: serve la **Nuova versione** del deployment.
+Il PC registra ogni modifica entro circa un minuto.
 
 ---
 
@@ -295,14 +313,15 @@ di una bobina già registrata. La foto precedente viene cancellata dal PC e da G
 
 | Parametro | Dove si inserisce | A cosa serve |
 |---|---|---|
-| **IP locale stampante** | PC → Stampanti Live → ingranaggio | Indirizzo per leggere lo stato della stampante in rete locale. |
-| **Utente / Password PrusaLink** | PC → Stampanti Live → ingranaggio | Accesso a PrusaLink, che è protetto da password. |
-| **API key Moonraker** | PC → Stampanti Live → ingranaggio | Solo se Moonraker richiede l'autenticazione. |
+| **IP locale stampante** | PC → Stampanti → ingranaggio | Indirizzo per leggere lo stato della stampante in rete locale. |
+| **Utente / Password PrusaLink** | PC → Stampanti → ingranaggio | Accesso a PrusaLink, che è protetto da password. |
+| **API key Moonraker** | PC → Stampanti → ingranaggio | Solo se Moonraker richiede l'autenticazione. |
 | **Script di post-elaborazione** | PrusaSlicer → Opzioni di uscita; OrcaSlicer → Processo → Altro | Fa aprire il controllo grammi/bobina prima di ogni invio. |
 | **CODICE_SEGRETO** | Script Google, PC e telefono (uguale in tutti e tre) | Password che protegge lo script: senza, nessuno può leggere o scrivere i tuoi dati. |
 | **URL App web (/exec)** | PC e telefono | Indirizzo dello script sul tuo account: è il punto d'incontro tra PC e telefono. |
 | **Chiave API Gemini** | Solo telefono | Permette all'app di usare Gemini per leggere le etichette, a tuo nome e gratis. |
 | **Modello Gemini** | Solo telefono | Quale versione di Gemini usare; quella predefinita va bene. |
+| **Lingua** | PC → Storico & Impostazioni; telefono → Impostazioni | Lingua dell'interfaccia (EN, ES, FR, DE, IT). PC e telefono possono usare lingue diverse. |
 | **Avvia con Windows** | PC → Storico & Impostazioni | Avvia il programma nascosto all'accensione, così nessuna stampa sfugge. |
 
 Dove sono salvati:
@@ -324,8 +343,10 @@ Nessuno di questi parametri è scritto nel codice del programma.
 | L'app dice **limite raggiunto** (errore 429) | Hai superato il limite gratuito al minuto o al giorno. Riprova più tardi. |
 | L'app dice **modello non trovato** (errore 404) | Google ha rinominato il modello. Su aistudio.google.com guarda i nomi disponibili (es. `gemini-2.5-flash`) e inseriscilo nel campo **Modello**. |
 | La bobina inviata dal telefono **non arriva sul PC** | Il programma PC deve essere acceso con URL e codice configurati. Controlla lo stato nella sezione App Android, oppure premi **Sincronizza ora**. |
+| Elimina/Ricalibra dal telefono **non arrivano al PC** | Lo script su Drive è precedente alla versione 1.5: aggiornalo e pubblica una **Nuova versione** (parte 5). |
 | **Testa connessione** fallisce sulla stampante | Controlla l'IP (sul display della stampante) e che PC e stampante siano sulla stessa rete. Per PrusaLink controlla utente e password. |
 | Lo slicer non apre il controllo | Controlla lo script di post-elaborazione: percorso **tra virgolette** e **punto e virgola** finale. Verifica di usare il preset/profilo in cui l'hai salvato. |
+| Dopo **Annulla Invio** lo slicer mostra un errore | Normale: è il modo in cui lo script dice allo slicer di non inviare il file. Premi OK e invia di nuovo quando sei pronto. |
 | Grammi a **0** su una stampa | Il programma non è riuscito a leggere il file dalla stampante. Correggi dallo **Storico** con **Rettifica / Annulla**. |
 
 Se qualcosa non funziona, i file `magazzino_app.log` e `popup_conferma.log` accanto all'.exe dicono cosa è

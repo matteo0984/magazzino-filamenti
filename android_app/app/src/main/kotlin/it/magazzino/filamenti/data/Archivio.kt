@@ -20,6 +20,10 @@ class Archivio(context: Context) {
         get() = p.getString("chiave_gemini", "") ?: ""
         set(v) = p.edit().putString("chiave_gemini", v.trim()).apply()
 
+    var lingua: String
+        get() = p.getString("lingua", "en") ?: "en"
+        set(v) = p.edit().putString("lingua", v).apply()
+
     var modelloGemini: String
         get() = p.getString("modello_gemini", MODELLO_PREDEFINITO) ?: MODELLO_PREDEFINITO
         set(v) = p.edit().putString("modello_gemini", v.trim().ifBlank { MODELLO_PREDEFINITO }).apply()

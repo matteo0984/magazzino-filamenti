@@ -1,136 +1,150 @@
-# Magazzino Filamenti
+# Filament Inventory (Magazzino Filamenti)
 
-Gestione del magazzino delle bobine di filamento per stampa 3D, in due parti:
+**English** · [Italiano](README.it.md)
 
-- un **programma per Windows** che si integra con **PrusaSlicer** o **OrcaSlicer** e segue le stampanti sulla
-  rete di casa;
-- un'**app Android** che fotografa l'etichetta delle bobine nuove e, con l'intelligenza artificiale **Gemini**,
-  ne legge marca, materiale, colore e peso.
+Inventory manager for 3D-printing filament spools, in two parts:
 
-PC e telefono si scambiano i dati attraverso una cartella del **tuo** Google Drive, quindi il telefono funziona
-anche fuori casa, con i dati mobili.
+- a **Windows program** that works with **PrusaSlicer** or **OrcaSlicer** and follows your printers on the home
+  network;
+- an **Android app** that photographs the label of new spools and, with **Gemini** AI, reads brand, material,
+  color and weight.
 
-> Progetto nato per una **Prusa CORE One+** (PrusaLink) e una **Voron 2.4** (Klipper/Moonraker). Puoi aggiungere
-> quante stampanti vuoi, di tipo **Prusa (PrusaLink)** o **Klipper (Moonraker)**; modelli diversi da questi due
-> dovrebbero funzionare allo stesso modo, ma non sono stati provati.
+The PC and the phone exchange data through a folder on **your own** Google Drive, so the phone also works away from
+home, on mobile data.
 
----
+Both programs are available in **English, Español, Français, Deutsch and Italiano** (English on first start).
 
-## Cosa fa
+![Spool inventory on Windows and Android](docs/img/en_inventory.png)
 
-### Programma per Windows
-- **Magazzino bobine:** ogni bobina ha un numero (quello che scrivi col pennarello sulla flangia), marca,
-  materiale, colore, peso residuo, tara e data dell'ultima essiccazione.
-  - Quando una bobina finisce, il suo numero torna libero per la prossima.
-  - **Ricalibra Bilancia:** pesi la bobina e il programma sottrae la tara.
-  - **Dettagli:** note libere sulla bobina (temperature, impressioni…) e la foto dell'etichetta scattata col
-    telefono. Quando segni la bobina come esaurita, note e foto vengono cancellate anche da Google Drive.
-- **Stampanti a scelta:** con **+ Aggiungi stampante** scegli nome e tipo (Prusa o Klipper); IP e password si
-  impostano con l'icona dell'ingranaggio su ogni stampante.
-- **Controllo prima di stampare:** quando in PrusaSlicer o OrcaSlicer invii o esporti il file, il
-  programma mostra quanti grammi servono e se la bobina montata basta (semaforo verde/rosso). Il file parte solo
-  dopo la tua conferma.
-- **Scarico automatico del filamento:** il programma legge lo stato delle stampanti **sulla rete locale** e a fine
-  stampa scala i grammi dalla bobina. Funziona con qualsiasi slicer.
-  - Stampa completata: scala il 100% dei grammi.
-  - Stampa interrotta: scala solo la parte stampata.
-- **Stampe avviate dal display della stampante:** a fine stampa compare la pagina "Stampa rilevata", dove scegli
-  da quale bobina scalare il filamento.
-- **Storico consumi** con rettifica, icona vicino all'orologio, avvio automatico con Windows.
-
-### App Android
-- Fotografi l'etichetta e Gemini compila marca, materiale, colore e peso netto. Controlli i dati e premi
-  **Invia al PC**.
-- Il PC importa la bobina entro un minuto e le assegna il primo numero libero.
-- Sul telefono vedi sempre l'elenco delle bobine con i grammi residui, anche senza connessione (ultimo elenco
-  scaricato).
-- Tocca una bobina per aprire i **Dettagli**: vedi la foto e scrivi o modifichi le note, che arrivano al PC.
-  Puoi anche scattare una nuova foto, sceglierla dalla galleria o toglierla, anche per bobine già registrate.
+> The project was born for a **Prusa CORE One+** (PrusaLink) and a **Voron 2.4** (Klipper/Moonraker). You can add as
+> many printers as you like, of type **Prusa (PrusaLink)** or **Klipper (Moonraker)**; other models of these two
+> families should work the same way, but they have not been tested.
 
 ---
 
-## Come funziona
+## What it does
+
+### Windows program
+- **Spool inventory:** every spool has a number (the one you write with a marker on the flange), brand, material,
+  color, remaining weight, tare and last drying date.
+  - Filter the list by **material** and by **brand**, or search by brand, color or number.
+  - **Delete** a spool when it is empty: its number becomes free again for the next one.
+  - **Details:** notes (temperatures, impressions…), the label photo taken with the phone, **Recalibrate (scale)**
+    (weigh the spool, the program subtracts the tare) and **Dried today**.
+- **Your printers:** with **+ Add printer** you choose name and type (Prusa or Klipper); IP and password are set
+  with the gear icon on each printer card.
+- **Check before printing:** when you send or export the file from PrusaSlicer or OrcaSlicer, the program shows
+  how many grams are needed and whether the loaded spool is enough (green/red). The file is sent only after you
+  confirm.
+- **Automatic filament deduction:** the program reads the printers' status **on the local network** and, when a
+  print ends, deducts the grams from the spool. It works with any slicer.
+  - Completed print: 100% of the grams.
+  - Stopped print: only the printed part.
+- **Prints started from the printer display:** when they end, the **"Print detected"** page asks which spool was
+  used.
+- **Usage history** with correction, icon next to the clock, automatic start with Windows.
+
+![Printers and spool details](docs/img/en_printers.png)
+
+### Android app
+- Photograph the label and Gemini fills in brand, material, color and net weight. Check the data and tap
+  **Send to PC**. The color can also be picked from quick colors, a full color spectrum or a HEX code.
+- The PC imports the spool within a minute and assigns it the first free number.
+- The phone always shows the spool list with the remaining grams, filtered by material and brand, even offline
+  (last list downloaded).
+- **Details** of each spool: photo, notes, **Recalibrate**, **Dried today** and **Delete**. Changes reach the PC
+  within a minute, so the inventory can be fully managed from the phone.
+
+![Confirmation before sending and new spool on the phone](docs/img/en_confirm.png)
+
+---
+
+## How it works
 
 ```
- PrusaSlicer ──(script post-elaborazione)──► Programma PC ──(rete di casa)──► Stampanti
-                                                 │                          (PrusaLink / Moonraker)
-                                                 │  elenco bobine ▲ ▼ bobine nuove
-                                                 ▼
-                                   Google Drive (tuo account, tramite Apps Script)
-                                                 ▲
-                                                 │
-                                   App Android ──► Gemini (lettura etichetta)
+ PrusaSlicer / OrcaSlicer ──(post-processing script)──► Windows program ──(home network)──► Printers
+                                                             │                      (PrusaLink / Moonraker)
+                                                             │  spool list ▲ ▼ new spools & changes
+                                                             ▼
+                                             Google Drive (your account, via Apps Script)
+                                                             ▲
+                                                             │
+                                             Android app ──► Gemini (label reading)
 ```
 
-- Al posto di PrusaSlicer puoi usare **OrcaSlicer**, con lo stesso script di post-elaborazione.
-- Le stampanti sono interrogate **solo in rete locale**, mai tramite cloud.
-- Il "ponte" con il telefono è un piccolo script Google (Apps Script) che **pubblichi tu sul tuo account**.
-  Nessun server di terzi: i dati restano nel tuo Google Drive, nella cartella `Magazzino Filamenti (sync)`.
-- Gemini riceve solo la foto dell'etichetta, usando la **tua** chiave gratuita.
+- Printers are queried **only on the local network**, never through the cloud.
+- The "bridge" to the phone is a small Google script (Apps Script) that **you publish on your own account**.
+  No third-party server: the data stays on your Google Drive, in the `Magazzino Filamenti (sync)` folder.
+- Gemini only receives the label photo, using **your** free key.
 
 ---
 
-## Installazione rapida
+## Quick installation
 
-Requisiti: Windows 10/11, PrusaSlicer o OrcaSlicer. Per l'app: un telefono Android 8 o più recente e un account
-Google.
+Requirements: Windows 10/11, PrusaSlicer or OrcaSlicer. For the app: an Android 8 or newer phone and a Google
+account.
 
-1. Scarica dalla pagina **[Releases](https://github.com/matteo0984/magazzino-filamenti/releases/latest)**
-   `MagazzinoFilamenti.exe` e `MagazzinoFilamenti.apk` (sezione *Assets*, in fondo alla pagina).
-2. Metti `MagazzinoFilamenti.exe` in una cartella fissa, per esempio `C:\MagazzinoFilamenti\`. Database e log
-   vengono creati accanto all'.exe.
-3. Segui la **[Guida alla configurazione](GUIDA_CONFIGURAZIONE.md)**, passo per passo:
-   - stampanti in rete locale;
-   - PrusaSlicer o OrcaSlicer;
-   - script Google Drive e codice segreto;
-   - chiave Gemini;
-   - app Android.
+- **Download:** on the [latest release](https://github.com/matteo0984/magazzino-filamenti/releases/latest) page,
+  section *Assets* at the bottom, download `MagazzinoFilamenti.exe` and `MagazzinoFilamenti.apk`.
+- **Folder:** put `MagazzinoFilamenti.exe` in a permanent folder, for example `C:\MagazzinoFilamenti\`. Database
+  and logs are created next to the .exe.
+- **Configuration:** follow the **[Configuration guide](CONFIGURATION_GUIDE.md)** step by step: printers on the
+  local network, PrusaSlicer or OrcaSlicer, Google Drive script and secret code, Gemini key, Android app.
+- **Language:** both programs start in English. Change it in *History & Settings → Language* on the PC and in
+  *Settings → Language* on the phone.
 
-Puoi usare anche solo il programma per Windows: Google Drive, Gemini e l'app Android sono facoltativi.
+You can use the Windows program alone: Google Drive, Gemini and the Android app are optional.
 
 ---
 
-## Usare il codice sorgente
+## Using the source code
 
-### Programma per Windows (Python 3.10 o più recente)
+### Windows program (Python 3.10 or newer)
 ```powershell
 python -m pip install -r requirements.txt
 python magazzino_app.py
 ```
-Per creare l'.exe: doppio clic su `build_exe.bat` (usa PyInstaller).
+To build the .exe: double-click `build_exe.bat` (uses PyInstaller).
 
-| File | Ruolo |
+| File | Role |
 |---|---|
-| `magazzino_app.py` | Programma principale: interfaccia, icona vicino all'orologio, monitoraggio stampanti |
-| `database.py` | Database SQLite `magazzino_filamenti.db` |
-| `gcode_parser.py` | Legge grammi, materiale, tempo e stampante da `.gcode` e `.bgcode` |
-| `popup_conferma.py` / `pannello_conferma.py` | Conferma prima dell'invio dallo slicer |
-| `sync_cloud.py` | Sincronizzazione con l'app Android tramite Google Drive |
-| `avvio.py` | Punto d'ingresso dell'.exe |
-| `cloud/MagazzinoSync.gs` | Script Google da pubblicare come App web |
+| `magazzino_app.py` | Main program: interface, tray icon, printer monitoring |
+| `database.py` | SQLite database `magazzino_filamenti.db` |
+| `gcode_parser.py` | Reads grams, material, time and printer from `.gcode` and `.bgcode` |
+| `popup_conferma.py` / `pannello_conferma.py` | Confirmation before sending from the slicer |
+| `sync_cloud.py` | Sync with the Android app through Google Drive |
+| `lingue.py` | Translations (EN, ES, FR, DE, IT); also generates the table used by the Android app |
+| `avvio.py` | Entry point of the .exe |
+| `cloud/MagazzinoSync.gs` | Google script to publish as a web app |
 
-### App Android (Kotlin + Jetpack Compose)
-Sorgente in `android_app/`. Si compila con Android Studio, oppure con `build_apk.bat` (servono JDK 17+ e
-Android SDK; il file indica dove cercarli).
+### Android app (Kotlin + Jetpack Compose)
+Source in `android_app/`. Build it with Android Studio, or with `build_apk.bat` (needs JDK 17+ and the Android SDK;
+the file shows where it looks for them).
 
----
-
-## Privacy e sicurezza
-
-- Lo script Google gira **con il tuo account** e scrive solo nella cartella `Magazzino Filamenti (sync)`.
-- È raggiungibile da internet ("Chi ha accesso: Chiunque"), ma risponde solo a chi conosce il tuo **codice
-  segreto**. Sceglilo lungo e casuale e non condividerlo.
-- Con il piano gratuito di Gemini, Google può usare i contenuti inviati per migliorare i propri servizi. L'app
-  invia solo la foto dell'etichetta.
-- Chiave Gemini, codice segreto e password delle stampanti restano sul tuo PC e sul tuo telefono: non sono
-  scritti nel codice e non vengono inviati a nessuno tranne Google.
+**Translations:** the texts of both programs are in `lingue.py` (Italian text → English, Spanish, French, German).
+After adding or changing a text, regenerate the Android table:
+```powershell
+python -c "import lingue; lingue.esporta_kotlin('android_app/app/src/main/kotlin/it/magazzino/filamenti/data/Traduzioni.kt')"
+```
 
 ---
 
-## Licenza
+## Privacy and security
 
-Distribuito con licenza **MIT**: vedi [LICENSE](LICENSE). Puoi usarlo, modificarlo e ridistribuirlo liberamente.
-Il software è fornito "così com'è", senza garanzie.
+- The Google script runs **with your account** and only writes to the `Magazzino Filamenti (sync)` folder.
+- It is reachable from the internet ("Who has access: Anyone"), but it only answers whoever knows your **secret
+  code**. Choose it long and random and don't share it.
+- With Gemini's free plan, Google may use the content you send to improve its services. The app only sends the
+  label photo.
+- The Gemini key, the secret code and the printer passwords stay on your PC and your phone: they are not written in
+  the code and are not sent to anyone except Google.
 
-Non è un prodotto ufficiale di Prusa Research, Voron Design o Google. I nomi citati appartengono ai rispettivi
-proprietari.
+---
+
+## License
+
+Released under the **MIT** license: see [LICENSE](LICENSE). You can use, modify and redistribute it freely. The
+software is provided "as is", without warranty.
+
+This is not an official product of Prusa Research, Voron Design, Bambu Lab or Google. The names mentioned belong
+to their respective owners.

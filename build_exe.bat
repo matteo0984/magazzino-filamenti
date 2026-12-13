@@ -6,10 +6,16 @@ python -m pip install -r requirements.txt pyinstaller || goto :errore
 python -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name MagazzinoFilamenti ^
   --collect-data customtkinter ^
-  --hidden-import pystray._win32 ^
+  --hidden-import pystray._win32 --hidden-import lingue ^
   --icon "%~dp0icona.ico" ^
   --add-data "%~dp0icona.ico;." ^
   --add-data "%~dp0icona.png;." ^
+  --add-data "%~dp0bobina_corpo.png;." ^
+  --add-data "%~dp0bobina_filo.png;." ^
+  --add-data "%~dp0ic_tab_nuova.png;." ^
+  --add-data "%~dp0ic_tab_magazzino.png;." ^
+  --add-data "%~dp0ic_storico.png;." ^
+  --add-data "%~dp0ic_stampanti.png;." ^
   --distpath "%~dp0." ^
   --workpath "%TEMP%\magazzino_build" ^
   --specpath "%TEMP%\magazzino_build" ^

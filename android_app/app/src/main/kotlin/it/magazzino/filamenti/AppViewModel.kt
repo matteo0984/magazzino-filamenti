@@ -54,6 +54,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var numeroAuto = ""                // ultimo numero proposto in automatico
 
     init {
+        it.magazzino.filamenti.data.Lingua.imposta(archivio.lingua)
         nuovoModulo()
         if (archivio.configurato) aggiorna()
     }
@@ -70,7 +71,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("leggi_inventario")
                 }
                 val inv = r.optJSONObject("inventario")
-                if (inv != null) archivio.inventarioJson = inv.toString()
+                if (inv != null) {
+                    // modifiche fatte dal telefono che il PC non ha ancora registrato: restano visibili
+                    r.optJSONObject("in_sospeso")?.let { applicaInSospeso(inv, it) }
+                    archivio.inventarioJson = inv.toString()
+                }
                 withContext(Dispatchers.IO) { pulisciFotoLocali() }
                 aggiornaInviate(r)
                 _stato.update {
@@ -100,6 +105,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         archivio.inviate = archivio.inviate.map { b ->
             assegnati[b.idTelefono]?.let { b.copy(numeroAssegnato = it) } ?: b
         }
+    }
+
+    /** Svuota il registro "Inviate dal telefono": restano solo quelle non ancora registrate dal PC. */
+    fun cancellaLogInviate() {
+        archivio.inviate = archivio.inviate.filter { it.numeroAssegnato == null }
+        _stato.update { it.copy(inviate = archivio.inviate) }
     }
 
     /** Primo numero libero considerando anche le bobine inviate e non ancora importate dal PC. */
@@ -285,17 +296,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Aggiorna un campo di una bobina nell'inventario salvato sul telefono, in attesa che il PC lo ripubblichi. */
-    private fun aggiornaCampoInventario(bobinaId: Long, campo: String, valore: String) {
+    private fun aggiornaCampoInventario(bobinaId: Long, campo: String, valore: String) = modificaInventario { inv ->
+        trovaBobina(inv, bobinaId)?.put(campo, valore)
+    }
+
+    private fun modificaInventario(modifica: (JSONObject) -> Unit) {
         runCatching {
             val inv = JSONObject(archivio.inventarioJson ?: return@runCatching)
-            val arr = inv.getJSONArray("bobine")
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                if (o.optLong("id") == bobinaId) o.put(campo, valore)
-            }
+            modifica(inv)
             archivio.inventarioJson = inv.toString()
         }
         _stato.update { it.copy(inventario = archivio.inventario()) }
+    }
+
+    private fun trovaBobina(inv: JSONObject, id: Long): JSONObject? {
+        val arr = inv.optJSONArray("bobine") ?: return null
+        for (i in 0 until arr.length()) if (arr.getJSONObject(i).optLong("id") == id) return arr.getJSONObject(i)
+        return null
+    }
+
+    /** Applica all'inventario note, cambi foto e operazioni del telefono non ancora registrati dal PC. */
+    private fun applicaInSospeso(inv: JSONObject, sosp: JSONObject) {
+        sosp.optJSONArray("note")?.let { a ->
+            for (i in 0 until a.length()) a.getJSONObject(i).let { trovaBobina(inv, it.optLong("bobina_id"))?.put("note", it.optString("note")) }
+        }
+        sosp.optJSONArray("cambi_foto")?.let { a ->
+            for (i in 0 until a.length()) a.getJSONObject(i).let { trovaBobina(inv, it.optLong("bobina_id"))?.put("foto", it.optString("foto")) }
+        }
+        sosp.optJSONArray("operazioni")?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.sortedBy { it.optString("data") }.forEach { applicaOperazione(inv, it) }
+        }
+    }
+
+    private fun applicaOperazione(inv: JSONObject, op: JSONObject) {
+        val id = op.optLong("bobina_id")
+        when (op.optString("tipo")) {
+            "elimina" -> {
+                val arr = inv.optJSONArray("bobine") ?: return
+                for (i in arr.length() - 1 downTo 0) if (arr.getJSONObject(i).optLong("id") == id) arr.remove(i)
+            }
+            "ricalibra" -> trovaBobina(inv, id)?.let { b ->
+                val lordo = op.optDouble("peso_lordo_g", Double.NaN)
+                if (!lordo.isNaN()) b.put("peso_residuo_g", max(0.0, lordo - b.optDouble("peso_tara_g", 0.0)))
+            }
+            "essiccata" -> trovaBobina(inv, id)?.put("ultima_essiccazione", op.optString("giorno"))
+        }
+    }
+
+    /** Elimina, ricalibra o segna come essiccata una bobina: la modifica si vede subito sul telefono
+     *  e il PC la registra al prossimo controllo (entro un minuto). */
+    fun operazione(b: it.magazzino.filamenti.data.Bobina, tipo: String, pesoLordo: Double? = null) {
+        val adesso = Date()
+        val op = JSONObject()
+            .put("id", SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(adesso) + "_" + UUID.randomUUID().toString().replace("-", "").take(10))
+            .put("tipo", tipo).put("bobina_id", b.id)
+            .put("data", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(adesso))
+        when (tipo) {
+            "ricalibra" -> op.put("peso_lordo_g", pesoLordo ?: return)
+            "essiccata" -> op.put("giorno", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(adesso))
+        }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("operazione", JSONObject().put("operazione", op))
+                }
+                modificaInventario { applicaOperazione(it, op) }
+                if (tipo == "elimina" && b.foto.isNotBlank()) withContext(Dispatchers.IO) { File(cartellaFoto, b.foto).delete() }
+                val num = "#%02d".format(b.numero)
+                val msg = when (tipo) {
+                    "elimina" -> "Bobina $num eliminata: il PC la cancella entro un minuto"
+                    "ricalibra" -> "Bobina $num ricalibrata: il PC la registra entro un minuto"
+                    else -> "Bobina $num segnata come essiccata oggi"
+                }
+                _stato.update { it.copy(messaggio = msg) }
+            } catch (e: Exception) {
+                val m = e.message ?: e.toString()
+                _stato.update { it.copy(messaggio = if ("Azione sconosciuta" in m)
+                    "Aggiorna lo script su Google Drive (Gestisci deployment → Nuova versione)" else "Modifica non inviata: $m") }
+            }
+        }
     }
 
     /** Sostituisce (uri) o toglie (null) la foto di una bobina gia' registrata. Il PC cancella la vecchia. */

@@ -20,6 +20,7 @@
  *  - esiti.json             numeri assegnati dal PC alle bobine importate (ultimi 200)
  *  - note/<bobina>.json     note scritte dal telefono, in attesa che il PC le registri
  *  - cambi_foto/<bobina>.json  foto cambiata o tolta dal telefono, in attesa che il PC la registri
+ *  - operazioni/<id>.json  modifiche fatte dal telefono (elimina, ricalibra, essiccata...) in attesa del PC
  *
  * Se modifichi lo script dopo il primo deployment: "Gestisci deployment" -> matita -> Versione "Nuova versione".
  */
@@ -61,7 +62,10 @@ function doPost(e) {
         return risposta_({ ok: true });
       case "leggi_inventario":
         return risposta_({ ok: true, inventario: leggiJson_(cartella_(), "inventario.json", null),
-                           in_attesa: idInAttesa_(), esiti: leggiJson_(cartella_(), "esiti.json", []) });
+                           in_attesa: idInAttesa_(), esiti: leggiJson_(cartella_(), "esiti.json", []),
+                           // modifiche del telefono non ancora registrate dal PC: il telefono le riapplica
+                           in_sospeso: { note: leggiCartellaJson_("note"), cambi_foto: leggiCartellaJson_("cambi_foto"),
+                                         operazioni: leggiCartellaJson_("operazioni") } });
       case "nuova_bobina":
         return risposta_(nuovaBobina_(dati));
       case "leggi_nuove":
@@ -84,6 +88,12 @@ function doPost(e) {
         return risposta_({ ok: true, cambi: leggiCartellaJson_("cambi_foto") });
       case "conferma_cambi_foto":
         return risposta_(confermaCambiFoto_(dati.bobine || []));
+      case "operazione":
+        return risposta_(salvaOperazione_(dati.operazione || {}));
+      case "leggi_operazioni":
+        return risposta_({ ok: true, operazioni: leggiCartellaJson_("operazioni") });
+      case "conferma_operazioni":
+        return risposta_(confermaOperazioni_(dati.id || []));
       default:
         return risposta_({ ok: false, errore: "Azione sconosciuta: " + dati.azione });
     }
@@ -229,6 +239,35 @@ function confermaCambiFoto_(bobine) {
   bobine.forEach(function (id) {
     id = parseInt(id, 10);
     if (id > 0) eliminaFile_(cartella, id + ".json");
+  });
+  return { ok: true };
+}
+
+// Modifica fatta dal telefono su una bobina (tipo: elimina, ricalibra, essiccata, ...): resta in
+// attesa finche' il PC non la registra. Il PC decide cosa fare con ogni tipo, quindi nuove
+// operazioni non richiedono di aggiornare questo script.
+function idOperazione_(id) {
+  id = String(id || "").replace(/[^A-Za-z0-9_-]/g, "");
+  return id.length >= 8 && id.length <= 80 ? id : "";
+}
+
+function salvaOperazione_(op) {
+  var id = idOperazione_(op.id);
+  if (!id) return { ok: false, errore: "id operazione mancante" };
+  if (!(parseInt(op.bobina_id, 10) > 0) || !op.tipo) return { ok: false, errore: "Operazione incompleta" };
+  op.ricevuta = new Date().toISOString();
+  if (!op.data) op.data = op.ricevuta;
+  var testo = JSON.stringify(op);
+  if (testo.length > 5000) return { ok: false, errore: "Operazione troppo grande" };
+  scriviJson_(sottocartella_("operazioni"), id + ".json", op);
+  return { ok: true, id: id };
+}
+
+function confermaOperazioni_(ids) {
+  var cartella = sottocartella_("operazioni");
+  ids.forEach(function (id) {
+    id = idOperazione_(id);
+    if (id) eliminaFile_(cartella, id + ".json");
   });
   return { ok: true };
 }

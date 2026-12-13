@@ -47,9 +47,12 @@ except Exception:  # pystray non disponibile: l'app funziona senza tray
     pystray = None
 
 import database as db  # noqa: E402
+import lingue  # noqa: E402
+from lingue import tr  # noqa: E402
 import sync_cloud  # noqa: E402
-from pannello_conferma import (ICONA_PNG, PannelloConferma, PannelloStampaRilevata,  # noqa: E402
-                               imposta_icona_finestra)
+from pannello_conferma import (ICONA_PNG, RISORSE_DIR, PannelloConferma, PannelloStampaRilevata,  # noqa: E402
+                               area_schermo, immagine_bobina, imposta_icona_finestra, pil_bobina,
+                               scorrimento_automatico)
 
 APP_HOST, APP_PORT = "127.0.0.1", 54321
 POLL_SECONDI = 5.0
@@ -64,10 +67,11 @@ COLORE_OK = "#2E7D32"
 COLORE_KO = "#C62828"
 COLORE_TESTO_SEC = "#AAAAAA"
 
-COLORI_RAPIDI = [
-    ("Nero", "#111111"), ("Bianco", "#F5F5F5"), ("Grigio", "#808080"), ("Rosso", "#D32F2F"),
-    ("Arancione", "#FF6B00"), ("Giallo", "#FBC02D"), ("Verde", "#388E3C"), ("Blu", "#1976D2"),
-    ("Viola", "#7B1FA2"), ("Marrone", "#6D4C41"), ("Trasparente", "#CFD8DC"), ("Oro", "#C9A227"),
+COLORI_RAPIDI = [  # stessi colori dell'app Android
+    ("Nero", "#111111"), ("Bianco", "#F5F5F5"), ("Grigio", "#808080"), ("Argento", "#C0C0C0"),
+    ("Rosso", "#E53935"), ("Arancione", "#FF6B00"), ("Giallo", "#FDD835"), ("Oro", "#D4AF37"),
+    ("Verde", "#43A047"), ("Blu", "#1E88E5"), ("Azzurro", "#4FC3F7"), ("Viola", "#8E24AA"),
+    ("Rosa", "#F06292"), ("Marrone", "#795548"), ("Beige", "#D7CCC8"), ("Trasparente", "#E0F7FA"),
 ]
 
 STATI_STAMPA = {"PRINTING", "PAUSED"}
@@ -78,6 +82,18 @@ STATI_STAMPA = {"PRINTING", "PAUSED"}
 # ===========================================================================
 def ora() -> str:
     return datetime.now().strftime("%H:%M:%S")
+
+
+def data_it(iso) -> str:
+    """'2026-12-13' (come e' salvata) -> '13/12/2026'; vuota -> 'mai'."""
+    iso = (iso or "").strip()
+    if not iso:
+        return tr("mai")
+    try:
+        a, m, g = iso[:10].split("-")
+        return f"{int(g):02d}/{int(m):02d}/{int(a):04d}"
+    except Exception:
+        return iso
 
 
 def leggi_float(testo) -> float:
@@ -199,6 +215,52 @@ def imposta_avvio_automatico(attivo: bool) -> None:
 # ===========================================================================
 # Client API stampanti
 # ===========================================================================
+
+
+_ICONE_PNG = {}
+
+
+def icona_png(nome_file: str, altezza: int):
+    """Icona PNG delle risorse come CTkImage alta `altezza` (None se il file manca)."""
+    chiave = (nome_file, altezza)
+    if chiave not in _ICONE_PNG:
+        try:
+            img = Image.open(os.path.join(RISORSE_DIR, nome_file)).convert("RGBA")
+            dim = (round(altezza * img.width / img.height), altezza)
+            # Riduzione di qualita' (LANCZOS) a 3x: CTkImage poi ridimensiona poco e non sgrana.
+            img = img.resize((dim[0] * 3, dim[1] * 3), Image.LANCZOS)
+            _ICONE_PNG[chiave] = ctk.CTkImage(img, img, size=dim)
+        except Exception:
+            _ICONE_PNG[chiave] = None
+    return _ICONE_PNG[chiave]
+
+
+def barra_con_percentuale(parent, livello: float, colore: str, larghezza: int = 220, altezza: int = 18):
+    """Barra di livello con la percentuale scritta al centro (Canvas: il CTkProgressBar non ha testo)."""
+    s = ctk.ScalingTracker.get_widget_scaling(parent)
+    w, h = int(larghezza * s), int(altezza * s)
+    sfondo = parent.cget("fg_color")
+    if isinstance(sfondo, (list, tuple)):
+        sfondo = sfondo[-1]
+    if sfondo in ("transparent", None, ""):
+        sfondo = COLORE_CARD
+    c = ctk.CTkCanvas(parent, width=w, height=h, bg=sfondo, highlightthickness=0, bd=0)
+    r = h // 2
+    def capsula(x2, colore_f):
+        if x2 <= 0:
+            return
+        if x2 < 2 * r:  # troppo corta per gli angoli arrotondati: un ovale schiacciato
+            c.create_oval(0, 0, x2, h, fill=colore_f, outline=colore_f)
+            return
+        c.create_oval(0, 0, 2 * r, h, fill=colore_f, outline=colore_f)
+        c.create_oval(x2 - 2 * r, 0, x2, h, fill=colore_f, outline=colore_f)
+        c.create_rectangle(r, 0, x2 - r, h, fill=colore_f, outline=colore_f)
+    capsula(w, "#4A4A4A")
+    capsula(int(w * max(0.0, min(1.0, livello))), colore)
+    c.create_text(w // 2, h // 2, text=f"{livello * 100:.0f}%", fill="#FFFFFF",
+                  font=("Segoe UI", -max(10, int(11 * s)), "bold"))
+    return c
+
 class _FileNonDisponibile(Exception):
     """Il file in stampa non e' ancora scaricabile (PrusaLink risponde 404 durante la stampa)."""
 
@@ -633,7 +695,7 @@ class Monitor(threading.Thread):
             else:
                 self.log(f"[{st['nome']}] ATTENZIONE: grammi previsti sconosciuti, lo scarico sara' 0 g")
         self.coda.put(("db_changed",))
-        self.coda.put(("stampa_avviata", sid))  # porta in primo piano la finestra
+        self.coda.put(("stampa_avviata", sid))  # aggiorna la finestra (senza aprirla)
         return job
 
     TENTATIVI_GRAMMI_FINE = 6  # ~30 s di attesa che la stampante renda di nuovo scaricabile il file
@@ -893,78 +955,92 @@ def server_loop(srv: socket.socket, coda: "queue.Queue"):
 # Dialog
 # ===========================================================================
 class DialogNuovaBobina(ctk.CTkToplevel):
+    """Stessi campi del modulo "Nuova bobina" dell'app Android."""
+
     def __init__(self, master, on_salvata):
         super().__init__(master, fg_color=COLORE_SFONDO)
         self.on_salvata = on_salvata
         self.title("Nuova Bobina")
         imposta_icona_finestra(self)
-        self.geometry("520x700")
+        self.geometry("540x640")
         self.resizable(False, True)
         self.transient(master)
         self.after(100, self._modale)
+        self.colore_hex = "#FF6B00"
 
-        rie = db.get_riepilogo_numeri()
-        cont = ctk.CTkScrollableFrame(self, fg_color=COLORE_SFONDO)
-        cont.pack(fill="both", expand=True, padx=12, pady=12)
-        cont.grid_columnconfigure(1, weight=1)
-
-        r = 0
-        ctk.CTkLabel(cont, text="Nuova bobina", font=ctk.CTkFont(size=18, weight="bold"),
-                     text_color=COLORE_ACCENTO).grid(row=r, column=0, columnspan=2, sticky="w", pady=(0, 6))
-        r += 1
-        occ = ", ".join(f"#{n:02d}" for n in rie["occupati"]) or "nessuno"
-        lib = ", ".join(f"#{n:02d}" for n in rie["liberi"])
-        ctk.CTkLabel(cont, text=f"Numeri occupati: {occ}\nNumeri liberi: {lib}", justify="left",
-                     wraplength=460, text_color=COLORE_TESTO_SEC).grid(row=r, column=0, columnspan=2,
-                                                                       sticky="w", pady=(0, 8))
-        r += 1
-
+        cont = scorrimento_automatico(ctk.CTkScrollableFrame(self, fg_color=COLORE_SFONDO))
+        cont.pack(fill="both", expand=True, padx=12, pady=(12, 6))
+        cont.grid_columnconfigure((0, 1), weight=1, uniform="col")
         self.campi = {}
 
-        def campo(etichetta, chiave, valore=""):
-            nonlocal r
-            ctk.CTkLabel(cont, text=etichetta).grid(row=r, column=0, sticky="w", pady=4, padx=(0, 10))
-            e = ctk.CTkEntry(cont)
-            e.insert(0, str(valore))
-            e.grid(row=r, column=1, sticky="ew", pady=4)
+        def campo(riga, col, etichetta, chiave, valore="", span=1):
+            f = ctk.CTkFrame(cont, fg_color="transparent")
+            f.grid(row=riga, column=col, columnspan=span, sticky="ew", padx=4, pady=3)
+            ctk.CTkLabel(f, text=etichetta, text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                         height=16, anchor="w").pack(fill="x")
+            e = ctk.CTkEntry(f, height=30)
+            if valore != "":
+                e.insert(0, str(valore))
+            e.pack(fill="x")
             self.campi[chiave] = e
-            r += 1
-            return e
+            return f
 
-        campo("Numero bobina", "numero", db.get_primo_numero_libero())
-        campo("Marca", "marca", "")
-        ctk.CTkLabel(cont, text="Materiale").grid(row=r, column=0, sticky="w", pady=4)
+        ctk.CTkLabel(cont, text="Nuova bobina", font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=COLORE_ACCENTO, anchor="w").grid(row=0, column=0, columnspan=2, sticky="w", padx=4)
+
+        libero = db.get_primo_numero_libero()
+        campo(1, 0, "Numero (#)", "numero", libero)
+        occ = ", ".join(f"#{n:02d}" for n in db.get_riepilogo_numeri()["occupati"]) or "nessuno"
+        ctk.CTkLabel(cont, text=f"Primo libero: #{libero:02d} — scrivilo sulla flangia\nOccupati: {occ}",
+                     justify="left", anchor="w", wraplength=240, text_color=COLORE_TESTO_SEC,
+                     font=ctk.CTkFont(size=12)).grid(row=1, column=1, sticky="w", padx=4)
+
+        campo(2, 0, "Marca", "marca")
+        fm = ctk.CTkFrame(cont, fg_color="transparent")
+        fm.grid(row=2, column=1, sticky="ew", padx=4, pady=3)
+        ctk.CTkLabel(fm, text="Materiale", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                     height=16, anchor="w").pack(fill="x")
         self.var_mat = ctk.StringVar(value="PLA")
-        ctk.CTkOptionMenu(cont, values=db.MATERIALI, variable=self.var_mat, fg_color=COLORE_CARD,
-                          button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER
-                          ).grid(row=r, column=1, sticky="ew", pady=4)
-        r += 1
-        campo("Nome colore", "colore_nome", "")
+        ctk.CTkOptionMenu(fm, values=db.MATERIALI, variable=self.var_mat, height=30, fg_color=COLORE_CARD,
+                          button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER).pack(fill="x")
 
-        ctk.CTkLabel(cont, text="Colori rapidi").grid(row=r, column=0, sticky="nw", pady=4)
-        griglia = ctk.CTkFrame(cont, fg_color="transparent")
-        griglia.grid(row=r, column=1, sticky="w", pady=4)
-        for i, (nome, hx) in enumerate(COLORI_RAPIDI):
-            ctk.CTkButton(griglia, text="", width=30, height=30, corner_radius=15, fg_color=hx,
-                          hover_color=hx, border_width=2, border_color="#555555",
-                          command=lambda n=nome, h=hx: self._colore_rapido(n, h)
-                          ).grid(row=i // 6, column=i % 6, padx=3, pady=3)
-        r += 1
-        e_hex = campo("Colore HEX", "colore_hex", "#FF6B00")
-        e_hex.bind("<KeyRelease>", lambda _e: self._aggiorna_anteprima())
-        self.anteprima = ctk.CTkFrame(cont, height=24, corner_radius=6, fg_color="#FF6B00")
-        self.anteprima.grid(row=r, column=1, sticky="ew", pady=(0, 6))
-        r += 1
-        campo("Peso netto iniziale (g)", "netto", "1000")
-        campo("Tara bobina vuota (g)", "tara", "200")
-        campo("Peso residuo (g)\n(vuoto = netto)", "residuo", "")
-        campo("Costo (EUR)", "costo", "0")
-        campo("Ultima essiccazione\n(AAAA-MM-GG)", "essiccazione", "")
+        campo(3, 0, "Variante (Silk, CF, Matte...)", "variante", span=2)
+
+        fc = ctk.CTkFrame(cont, fg_color="transparent")
+        fc.grid(row=4, column=0, columnspan=2, sticky="ew", padx=4, pady=3)
+        fc.grid_columnconfigure(0, weight=1)
+        fn = ctk.CTkFrame(fc, fg_color="transparent")
+        fn.grid(row=0, column=0, sticky="ew")
+        ctk.CTkLabel(fn, text="Colore", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                     height=16, anchor="w").pack(fill="x")
+        self.campi["colore_nome"] = ctk.CTkEntry(fn, height=30)
+        self.campi["colore_nome"].pack(fill="x")
+        self.btn_colore = ctk.CTkButton(fc, text="cambia", compound="top", width=70, fg_color="transparent",
+                                        hover_color=COLORE_CARD_2, text_color=COLORE_TESTO_SEC,
+                                        font=ctk.CTkFont(size=11), command=self._scegli_colore)
+        self.btn_colore.grid(row=0, column=1, padx=(8, 0))
+        self._aggiorna_bobina()
+
+        campo(5, 0, "Peso netto (g)", "netto", "1000")
+        campo(5, 1, "Tara bobina (g)", "tara", "200")
+        campo(6, 0, "Peso lordo attuale (g)", "lordo")
+        campo(6, 1, "Costo (€)", "costo")
+        ctk.CTkLabel(cont, text="Peso lordo: lascialo vuoto se la bobina è nuova (residuo = peso netto). "
+                                "Se è già usata, pesala sulla bilancia.", wraplength=480, justify="left",
+                     anchor="w", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12)).grid(
+            row=7, column=0, columnspan=2, sticky="w", padx=4, pady=(2, 4))
+        fnote = ctk.CTkFrame(cont, fg_color="transparent")
+        fnote.grid(row=8, column=0, columnspan=2, sticky="ew", padx=4, pady=3)
+        ctk.CTkLabel(fnote, text="Note (facoltative)", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                     height=16, anchor="w").pack(fill="x")
+        self.txt_note = ctk.CTkTextbox(fnote, height=60, fg_color=COLORE_CARD, border_width=2,
+                                       border_color="#565B5E")
+        self.txt_note.pack(fill="x")
 
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=12, pady=(0, 12))
         ctk.CTkButton(bar, text="Salva bobina", fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
-                      command=self._salva).pack(side="right")
+                      font=ctk.CTkFont(weight="bold"), command=self._salva).pack(side="right")
         ctk.CTkButton(bar, text="Annulla", fg_color="#3A3A3A", hover_color="#4A4A4A",
                       command=self.destroy).pack(side="right", padx=8)
 
@@ -976,58 +1052,203 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         except Exception:
             pass
 
-    def _colore_rapido(self, nome, hx):
-        e = self.campi["colore_nome"]
-        if not e.get().strip() or e.get().strip() in [n for n, _ in COLORI_RAPIDI]:
-            e.delete(0, "end")
-            e.insert(0, nome)
-        self.campi["colore_hex"].delete(0, "end")
-        self.campi["colore_hex"].insert(0, hx)
-        self._aggiorna_anteprima()
+    def _aggiorna_bobina(self):
+        img = immagine_bobina(self.colore_hex, 54)
+        if img is not None:
+            self.btn_colore.configure(image=img)
+        else:
+            self.btn_colore.configure(fg_color=self.colore_hex)
 
-    def _hex_valido(self):
-        h = self.campi["colore_hex"].get().strip()
-        if not h.startswith("#"):
-            h = "#" + h
-        if len(h) == 7:
-            try:
-                int(h[1:], 16)
-                return h.upper()
-            except ValueError:
-                pass
-        return None
-
-    def _aggiorna_anteprima(self):
-        h = self._hex_valido()
-        if h:
-            self.anteprima.configure(fg_color=h)
+    def _scegli_colore(self):
+        def scelto(hx, nome):
+            self.colore_hex = hx
+            e = self.campi["colore_nome"]
+            if nome is not None and (not e.get().strip() or e.get().strip() in [tr(n) for n, _ in COLORI_RAPIDI] + [n for n, _ in COLORI_RAPIDI]):
+                e.delete(0, "end")
+                e.insert(0, tr(nome))
+            self._aggiorna_bobina()
+        DialogColore(self, self.colore_hex, scelto)
 
     def _salva(self):
         try:
             numero = int(self.campi["numero"].get().strip().lstrip("#"))
             netto = leggi_float(self.campi["netto"].get() or 1000)
             tara = leggi_float(self.campi["tara"].get() or 200)
-            residuo_txt = self.campi["residuo"].get().strip()
-            residuo = leggi_float(residuo_txt) if residuo_txt else netto
+            lordo_txt = self.campi["lordo"].get().strip()
+            residuo = max(0.0, leggi_float(lordo_txt) - tara) if lordo_txt else netto
             costo = leggi_float(self.campi["costo"].get() or 0)
         except ValueError:
             messagebox.showerror("Dati non validi", "Controlla i campi numerici.", parent=self)
             return
-        hx = self._hex_valido()
-        if not hx:
-            messagebox.showerror("Colore non valido", "Inserisci un colore HEX tipo #FF6B00.", parent=self)
-            return
+        # come sull'app Android: la variante finisce nel nome del colore (es. "Bianco Silk")
+        nome_colore = " ".join(p for p in (self.campi["colore_nome"].get().strip(),
+                                           self.campi["variante"].get().strip()) if p)
         try:
             db.aggiungi_bobina(
-                numero, self.campi["marca"].get().strip(), self.var_mat.get(),
-                self.campi["colore_nome"].get().strip(), hx, netto, tara, residuo, costo,
-                self.campi["essiccazione"].get().strip(),
+                numero, self.campi["marca"].get().strip(), self.var_mat.get(), nome_colore[:40],
+                self.colore_hex, netto, tara, residuo, costo, "",
+                note=self.txt_note.get("1.0", "end").strip()[:2000],
             )
         except ValueError as e:
             messagebox.showerror("Errore", str(e), parent=self)
             return
         self.destroy()
         self.on_salvata()
+
+
+class DialogColore(ctk.CTkToplevel):
+    """Scelta del colore come sull'app Android: colori rapidi, scala cromatica, luminosita' e codice HEX."""
+
+    LARG, ALT_SCALA, ALT_LUCE = 380, 140, 22
+
+    def __init__(self, master, hex_iniziale, on_scelto):
+        super().__init__(master, fg_color=COLORE_SFONDO)
+        import colorsys
+        from PIL import ImageTk
+        self._colorsys, self._ImageTk = colorsys, ImageTk
+        self.on_scelto = on_scelto
+        self.nome = None
+        self.title("Colore del filo")
+        imposta_icona_finestra(self)
+        self.resizable(False, False)
+        self.transient(master)
+        self.after(100, lambda: (self.lift(), self.focus_force(), self.grab_set()))
+        self.s = ctk.ScalingTracker.get_widget_scaling(self)
+        h = hex_iniziale if self._valido(hex_iniziale) else "#FF6B00"
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        self.hsv = list(colorsys.rgb_to_hsv(r, g, b))
+
+        ctk.CTkLabel(self, text="Colore del filo", font=ctk.CTkFont(size=17, weight="bold"),
+                     anchor="w").pack(fill="x", padx=16, pady=(14, 6))
+        alto = ctk.CTkFrame(self, fg_color="transparent")
+        alto.pack(fill="x", padx=16)
+        self.lbl_bobina = ctk.CTkLabel(alto, text="")
+        self.lbl_bobina.pack(side="left")
+        fh = ctk.CTkFrame(alto, fg_color="transparent")
+        fh.pack(side="left", fill="x", expand=True, padx=(12, 0))
+        ctk.CTkLabel(fh, text="Codice HEX", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                     anchor="w", height=16).pack(fill="x")
+        self.ent_hex = ctk.CTkEntry(fh, height=32)
+        self.ent_hex.pack(fill="x")
+        self.ent_hex.bind("<KeyRelease>", self._da_hex)
+
+        griglia = ctk.CTkFrame(self, fg_color="transparent")
+        griglia.pack(padx=16, pady=(10, 4), anchor="w")
+        for i, (nome, hx) in enumerate(COLORI_RAPIDI):
+            ctk.CTkButton(griglia, text="", width=34, height=34, corner_radius=17, fg_color=hx, hover_color=hx,
+                          border_width=2, border_color="#555555",
+                          command=lambda n=nome, x=hx: self._rapido(n, x)).grid(row=i // 8, column=i % 8,
+                                                                                padx=4, pady=4)
+
+        ctk.CTkLabel(self, text="Scala cromatica", font=ctk.CTkFont(size=13, weight="bold"),
+                     anchor="w").pack(fill="x", padx=16, pady=(6, 2))
+        w, hs, hl = (int(v * self.s) for v in (self.LARG, self.ALT_SCALA, self.ALT_LUCE))
+        self.cv_scala = ctk.CTkCanvas(self, width=w, height=hs, highlightthickness=0, bd=0, bg=COLORE_SFONDO)
+        self.cv_scala.pack(padx=int(16 * self.s))
+        riga = Image.new("RGB", (w, 1))
+        for x in range(w):
+            rr, gg, bb = colorsys.hsv_to_rgb(x / w, 1.0, 1.0)
+            riga.putpixel((x, 0), (int(rr * 255), int(gg * 255), int(bb * 255)))
+        sfumatura = Image.linear_gradient("L").resize((w, hs))  # 0 in alto (tinta piena) -> 255 in basso (bianco)
+        spettro = Image.composite(Image.new("RGB", (w, hs), "white"), riga.resize((w, hs)), sfumatura)
+        self._img_scala = ImageTk.PhotoImage(spettro, master=self)
+        self.cv_scala.create_image(0, 0, image=self._img_scala, anchor="nw")
+        self.cv_scala.bind("<Button-1>", self._clic_scala)
+        self.cv_scala.bind("<B1-Motion>", self._clic_scala)
+
+        ctk.CTkLabel(self, text="Luminosità", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                     anchor="w").pack(fill="x", padx=16, pady=(8, 2))
+        self.cv_luce = ctk.CTkCanvas(self, width=w, height=hl, highlightthickness=0, bd=0, bg=COLORE_SFONDO)
+        self.cv_luce.pack(padx=int(16 * self.s))
+        self.cv_luce.bind("<Button-1>", self._clic_luce)
+        self.cv_luce.bind("<B1-Motion>", self._clic_luce)
+
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=16, pady=14)
+        self.btn_ok = ctk.CTkButton(bar, text="OK", width=90, fg_color=COLORE_ACCENTO,
+                                    hover_color=COLORE_ACCENTO_HOVER, command=self._ok)
+        self.btn_ok.pack(side="right")
+        ctk.CTkButton(bar, text="Annulla", width=90, fg_color="#3A3A3A", hover_color="#4A4A4A",
+                      command=self.destroy).pack(side="right", padx=8)
+        self._aggiorna(scrivi_hex=True)
+
+    @staticmethod
+    def _valido(h):
+        return isinstance(h, str) and len(h) == 7 and h.startswith("#") and \
+            all(c in "0123456789abcdefABCDEF" for c in h[1:])
+
+    def _hex(self):
+        r, g, b = self._colorsys.hsv_to_rgb(*self.hsv)
+        return "#%02X%02X%02X" % (round(r * 255), round(g * 255), round(b * 255))
+
+    def _aggiorna(self, scrivi_hex=False):
+        hx = self._hex() if scrivi_hex or not self._valido(self.ent_hex.get().strip()) else self.ent_hex.get().strip().upper()
+        if scrivi_hex:
+            self.ent_hex.delete(0, "end")
+            self.ent_hex.insert(0, hx)
+        pil = pil_bobina(hx)
+        if pil is not None:  # una sola CTkImage riusata: niente cache che cresce mentre si trascina
+            if getattr(self, "_img_bobina", None) is None:
+                self._img_bobina = ctk.CTkImage(pil, pil, size=(round(70 * pil.width / pil.height), 70))
+                self.lbl_bobina.configure(image=self._img_bobina)
+            else:
+                self._img_bobina.configure(light_image=pil, dark_image=pil)
+        w, hs, hl = (int(v * self.s) for v in (self.LARG, self.ALT_SCALA, self.ALT_LUCE))
+        # cursore sulla scala
+        self.cv_scala.delete("cursore")
+        cx, cy, r = self.hsv[0] * w, (1 - self.hsv[1]) * hs, int(9 * self.s)
+        self.cv_scala.create_oval(cx - r, cy - r, cx + r, cy + r, outline="black", width=4, tags="cursore")
+        self.cv_scala.create_oval(cx - r, cy - r, cx + r, cy + r, outline="white", width=2, tags="cursore")
+        # barra luminosita' (dal nero al colore pieno)
+        self.cv_luce.delete("all")
+        pr, pg, pb = self._colorsys.hsv_to_rgb(self.hsv[0], self.hsv[1], 1.0)
+        passi = 64
+        for i in range(passi):
+            f = i / (passi - 1)
+            col = "#%02X%02X%02X" % (round(pr * f * 255), round(pg * f * 255), round(pb * f * 255))
+            self.cv_luce.create_rectangle(i * w / passi, 0, (i + 1) * w / passi + 1, hl, fill=col, outline=col)
+        lx = min(max(self.hsv[2] * w, hl / 2), w - hl / 2)
+        self.cv_luce.create_oval(lx - hl / 2 + 2, 2, lx + hl / 2 - 2, hl - 2, outline="black", width=4)
+        self.cv_luce.create_oval(lx - hl / 2 + 2, 2, lx + hl / 2 - 2, hl - 2, outline="white", width=2)
+        self.btn_ok.configure(state="normal" if self._valido(hx) else "disabled")
+
+    def _clic_scala(self, ev):
+        w, hs = int(self.LARG * self.s), int(self.ALT_SCALA * self.s)
+        self.hsv[0] = min(max(ev.x / w, 0.0), 0.9999)
+        self.hsv[1] = 1 - min(max(ev.y / hs, 0.0), 1.0)
+        if self.hsv[2] < 0.15:
+            self.hsv[2] = 1.0
+        self.nome = None
+        self._aggiorna(scrivi_hex=True)
+
+    def _clic_luce(self, ev):
+        self.hsv[2] = min(max(ev.x / (self.LARG * self.s), 0.0), 1.0)
+        self.nome = None
+        self._aggiorna(scrivi_hex=True)
+
+    def _rapido(self, nome, hx):
+        self.nome = nome
+        self.ent_hex.delete(0, "end")
+        self.ent_hex.insert(0, hx)
+        self._da_hex()
+
+    def _da_hex(self, _ev=None):
+        txt = self.ent_hex.get().strip().upper()
+        if txt and not txt.startswith("#"):
+            txt = "#" + txt
+        if self._valido(txt):
+            r, g, b = (int(txt[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            self.hsv = list(self._colorsys.rgb_to_hsv(r, g, b))
+        self._aggiorna()
+
+    def _ok(self):
+        txt = self.ent_hex.get().strip().upper()
+        if not txt.startswith("#"):
+            txt = "#" + txt
+        if not self._valido(txt):
+            return
+        self.on_scelto(txt, self.nome)
+        self.destroy()
 
 
 class DialogStampante(ctk.CTkToplevel):
@@ -1205,16 +1426,18 @@ class DialogDettagli(ctk.CTkToplevel):
 
     LATO_FOTO = (500, 300)
 
-    def __init__(self, master, bobina: dict, on_salvata):
+    def __init__(self, master, bobina: dict, on_salvata, on_ricalibra=None, on_essiccata=None):
         super().__init__(master, fg_color=COLORE_SFONDO)
         self.b = bobina
         self.on_salvata = on_salvata
+        self.on_ricalibra = on_ricalibra
+        self.on_essiccata = on_essiccata
         self._esiti = queue.Queue()
         self._percorso = ""
         self.title(f"Dettagli bobina #{bobina['numero_bobina']:02d}")
         imposta_icona_finestra(self)
-        self.geometry("560x780")
-        self.minsize(480, 640)
+        self.geometry("560x820")
+        self.minsize(480, 700)
         self.transient(master)
         self.after(100, self._modale)
 
@@ -1226,10 +1449,9 @@ class DialogDettagli(ctk.CTkToplevel):
         ctk.CTkLabel(testa, text=f"#{bobina['numero_bobina']:02d}  {titolo or '(senza nome)'}",
                      font=ctk.CTkFont(size=18, weight="bold"), text_color=COLORE_ACCENTO,
                      anchor="w").pack(side="left", fill="x", expand=True)
-        res = float(bobina["peso_residuo_g"] or 0.0)
-        ctk.CTkLabel(self, text=f"Residuo {res:.1f} g  ·  tara {float(bobina['peso_tara_g'] or 0):.0f} g  ·  "
-                                f"essiccata: {bobina['ultima_essiccazione'] or 'mai'}",
-                     text_color=COLORE_TESTO_SEC, anchor="w").pack(fill="x", padx=16)
+        self.lbl_info = ctk.CTkLabel(self, text="", text_color=COLORE_TESTO_SEC, anchor="w")
+        self.lbl_info.pack(fill="x", padx=16)
+        self._mostra_info()
 
         ctk.CTkLabel(self, text="Foto", font=ctk.CTkFont(size=14, weight="bold"), anchor="w").pack(
             fill="x", padx=16, pady=(12, 2))
@@ -1246,8 +1468,20 @@ class DialogDettagli(ctk.CTkToplevel):
         self.txt_note = ctk.CTkTextbox(self, height=120, fg_color=COLORE_CARD, wrap="word")
         self.txt_note.pack(fill="x", padx=16)
         self.txt_note.insert("1.0", bobina.get("note") or "")
-        ctk.CTkLabel(self, text="Note e foto vengono cancellate quando la bobina viene segnata come esaurita.",
+        ctk.CTkLabel(self, text="Note e foto vengono cancellate quando la bobina viene eliminata.",
                      text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=11), anchor="w").pack(fill="x", padx=16)
+
+        if self.on_ricalibra or self.on_essiccata:
+            ctk.CTkLabel(self, text="Gestione bobina", font=ctk.CTkFont(size=14, weight="bold"), anchor="w").pack(
+                fill="x", padx=16, pady=(12, 2))
+            gest = ctk.CTkFrame(self, fg_color="transparent")
+            gest.pack(fill="x", padx=16)
+            gest.grid_columnconfigure((0, 1), weight=1, uniform="g")
+            kw = dict(height=34, fg_color=COLORE_CARD_2, hover_color="#444444")
+            ctk.CTkButton(gest, text="⚖  Ricalibra Bilancia", command=self._ricalibra, **kw).grid(
+                row=0, column=0, sticky="ew", padx=(0, 4))
+            ctk.CTkButton(gest, text="Essiccata Oggi", command=self._essiccata, **kw).grid(
+                row=0, column=1, sticky="ew", padx=(4, 0))
 
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=16, pady=12)
@@ -1264,6 +1498,36 @@ class DialogDettagli(ctk.CTkToplevel):
             self.grab_set()
         except Exception:
             pass
+
+    def _mostra_info(self):
+        b = self.b
+        res = float(b["peso_residuo_g"] or 0.0)
+        self.lbl_info.configure(text=f"Residuo {res:.1f} g  ·  tara {float(b['peso_tara_g'] or 0):.0f} g  ·  "
+                                     f"essiccata: {data_it(b['ultima_essiccazione'])}")
+
+    def _dopo_azione(self, fatto):
+        """Dopo Ricalibra/Essiccata: rilegge la bobina e aggiorna la riga dei dati; la finestra resta aperta."""
+        if not self.winfo_exists():
+            return
+        if fatto:
+            try:
+                nuova = db.get_bobina(self.b["id"])
+                if nuova:
+                    self.b = dict(nuova)
+            except Exception:
+                log.exception("Rilettura bobina")
+            self._mostra_info()
+        self._modale()
+
+    def _ricalibra(self):
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        self._dopo_azione(self.on_ricalibra(self.b, self))
+
+    def _essiccata(self):
+        self._dopo_azione(self.on_essiccata(self.b, self))
 
     def _carica_foto(self):
         nome = self.b.get("foto") or ""
@@ -1346,39 +1610,63 @@ class CardStampante(ctk.CTkFrame):
         self.mappa_bobine = {}
 
         top = ctk.CTkFrame(self, fg_color="transparent")
-        top.pack(fill="x", padx=14, pady=(12, 4))
-        ctk.CTkLabel(top, text=stampante["nome"], font=ctk.CTkFont(size=18, weight="bold")).pack(side="left")
-        self._img_ingranaggio = ctk.CTkImage(crea_icona_ingranaggio(), size=(20, 20))
-        ctk.CTkButton(top, text="", image=self._img_ingranaggio, width=32, height=28,
+        top.pack(fill="x", padx=12, pady=(8, 0))
+        self._img_ingranaggio = ctk.CTkImage(crea_icona_ingranaggio(), size=(16, 16))
+        ctk.CTkButton(top, text="", image=self._img_ingranaggio, width=26, height=24,
                       fg_color=COLORE_CARD_2, hover_color="#444444",
-                      command=lambda: app.apri_impostazioni_stampante(self.sid)).pack(side="right", padx=(8, 0))
+                      command=lambda: app.apri_impostazioni_stampante(self.sid)).pack(side="right", padx=(6, 0))
         self.lbl_online = ctk.CTkLabel(top, text="● OFFLINE", text_color=COLORE_KO,
-                                       font=ctk.CTkFont(size=13, weight="bold"))
+                                       font=ctk.CTkFont(size=11, weight="bold"))
         self.lbl_online.pack(side="right")
+        ctk.CTkLabel(top, text=stampante["nome"], font=ctk.CTkFont(size=15, weight="bold"),
+                     anchor="w").pack(side="left", fill="x", expand=True)
         tipo = db.TIPI_STAMPANTE.get(stampante.get("tipo_api"), "")
-        ctk.CTkLabel(self, text=f"{tipo}  ·  {stampante.get('ip_locale') or 'IP non impostato'}",
-                     text_color=COLORE_TESTO_SEC, anchor="w", font=ctk.CTkFont(size=12)).pack(fill="x", padx=14)
+        ctk.CTkLabel(self, text=f"{tipo}  ·  {stampante.get('ip_locale') or 'IP non impostato'}", height=16,
+                     text_color=COLORE_TESTO_SEC, anchor="w", font=ctk.CTkFont(size=11)).pack(fill="x", padx=12)
 
-        self.lbl_stato = ctk.CTkLabel(self, text="Stato: —", font=ctk.CTkFont(size=15, weight="bold"),
-                                      text_color=COLORE_ACCENTO, anchor="w")
-        self.lbl_stato.pack(fill="x", padx=14)
-        self.lbl_file = ctk.CTkLabel(self, text="File: —", anchor="w", wraplength=440, justify="left")
-        self.lbl_file.pack(fill="x", padx=14, pady=(2, 6))
-        self.progress = ctk.CTkProgressBar(self, progress_color=COLORE_ACCENTO, height=14)
+        riga = ctk.CTkFrame(self, fg_color="transparent")
+        riga.pack(fill="x", padx=12, pady=(4, 0))
+        self.lbl_stato = ctk.CTkLabel(riga, text="Stato: —", font=ctk.CTkFont(size=13, weight="bold"),
+                                      text_color=COLORE_ACCENTO, anchor="w", height=20)
+        self.lbl_stato.pack(side="left")
+        self.lbl_perc = ctk.CTkLabel(riga, text="—", anchor="e", height=20, font=ctk.CTkFont(size=12))
+        self.lbl_perc.pack(side="right")
+        self.lbl_file = ctk.CTkLabel(self, text="File: —", anchor="w", justify="left", height=18,
+                                     text_color="#CCCCCC", font=ctk.CTkFont(size=12))
+        self.lbl_file.pack(fill="x", padx=12)
+        self.progress = ctk.CTkProgressBar(self, progress_color=COLORE_ACCENTO, height=8)
         self.progress.set(0)
-        self.progress.pack(fill="x", padx=14)
-        self.lbl_perc = ctk.CTkLabel(self, text="0.0 %", anchor="e")
-        self.lbl_perc.pack(fill="x", padx=14)
-        self.lbl_grammi = ctk.CTkLabel(self, text="Consumati finora: —", anchor="w",
-                                       text_color=COLORE_TESTO_SEC)
-        self.lbl_grammi.pack(fill="x", padx=14, pady=(0, 8))
+        self.progress.pack(fill="x", padx=12, pady=(4, 2))
+        self.lbl_grammi = ctk.CTkLabel(self, text="Consumati finora: —", anchor="w", height=18,
+                                       text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=11))
+        self.lbl_grammi.pack(fill="x", padx=12)
 
-        ctk.CTkLabel(self, text="Bobina montata sull'estrusore:", anchor="w").pack(fill="x", padx=14)
         self.var_bobina = ctk.StringVar(value="")
         self.menu = ctk.CTkOptionMenu(self, values=["—"], variable=self.var_bobina, command=self._cambia,
-                                      fg_color=COLORE_CARD_2, button_color=COLORE_ACCENTO,
+                                      fg_color=COLORE_CARD_2, button_color=COLORE_ACCENTO, height=28,
+                                      font=ctk.CTkFont(size=12),
                                       button_hover_color=COLORE_ACCENTO_HOVER, dynamic_resizing=False)
-        self.menu.pack(fill="x", padx=14, pady=(2, 14))
+        self.menu.pack(fill="x", padx=12, pady=(4, 10))
+        self.bind("<Configure>", self._ridimensionato, add="+")
+        self._testo_file = "File: —"
+
+    def _ridimensionato(self, _e=None):
+        self._mostra_file(self._testo_file)
+
+    def _mostra_file(self, testo: str):
+        """Il nome file / errore resta su una riga: se non ci sta viene accorciato con '…'."""
+        self._testo_file = testo
+        try:
+            larg = max(80, int(self.winfo_width() / self._get_widget_scaling()) - 30)
+            font = self.lbl_file.cget("font")
+            misura = font.measure if hasattr(font, "measure") else (lambda s: len(s) * 7)
+            if misura(testo) > larg:
+                while testo and misura(testo + "…") > larg:
+                    testo = testo[:-1]
+                testo += "…"
+        except Exception:
+            pass
+        self.lbl_file.configure(text=testo)
 
     def aggiorna_bobine(self, bobine: list, bobina_attiva_id):
         self.mappa_bobine = {"— Nessuna —": None}
@@ -1402,7 +1690,7 @@ class CardStampante(ctk.CTkFrame):
         else:
             self.lbl_online.configure(text="● OFFLINE", text_color=COLORE_KO)
         self.lbl_stato.configure(text=f"Stato: {s['stato']}")
-        self.lbl_file.configure(text=f"File: {s['nome_file'] or '—'}")
+        testo_file = f"File: {s['nome_file'] or '—'}"
         p = min(1.0, max(0.0, float(s.get("progress") or 0.0)))
         attivo = s["stato"] in STATI_STAMPA or s["stato"] in ("FINISHED", "STOPPED")
         self.progress.set(p if attivo else 0)
@@ -1413,7 +1701,11 @@ class CardStampante(ctk.CTkFrame):
         else:
             self.lbl_grammi.configure(text="Consumati finora: —")
         if s.get("errore") and not s["online"]:
-            self.lbl_file.configure(text=f"({s['errore'][:90]})")
+            err = s["errore"]
+            if "Max retries" in err or "timed out" in err or "ConnectTimeout" in err:
+                err = "non raggiungibile in rete"
+            testo_file = f"({err})"
+        self._mostra_file(testo_file)
 
 
 # ===========================================================================
@@ -1430,6 +1722,8 @@ class MagazzinoApp(ctk.CTk):
         self._richiesta_attiva = None
         self._overlay = None
         self._overlay_rilevata = None   # pagina "Stampa rilevata" (scelta bobina)
+        self._geom_salvata = None       # dimensioni della finestra prima di un pannello "a misura"
+        self._visibilita_prima = None   # stato della finestra (withdrawn/iconic/normal/zoomed) prima del pannello
         self._rilevata_id = None
         self._rilevate_rimandate = set()  # id rimandati con "Decidi dopo" in questa sessione
 
@@ -1442,12 +1736,15 @@ class MagazzinoApp(ctk.CTk):
             self.withdraw()
             self.after(50, self.withdraw)
 
+        self.barra_schede = ctk.CTkFrame(self, fg_color="transparent")
+        self.barra_schede.pack(fill="x", padx=10, pady=(10, 0))
         self.tabs = ctk.CTkTabview(self, fg_color=COLORE_SFONDO, segmented_button_selected_color=COLORE_ACCENTO,
                                    segmented_button_selected_hover_color=COLORE_ACCENTO_HOVER)
-        self.tabs.pack(fill="both", expand=True, padx=10, pady=10)
-        self.tab_live = self.tabs.add("Stampanti Live")
-        self.tab_mag = self.tabs.add("Magazzino Bobine")
+        self.tabs.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        self.tab_mag = self.tabs.add("Magazzino Bobine")     # prima scheda: si apre all'avvio
+        self.tab_live = self.tabs.add("Stampanti")
         self.tab_sto = self.tabs.add("Storico & Impostazioni")
+        self._stile_schede()
 
         self._costruisci_live()
         self._costruisci_magazzino()
@@ -1477,8 +1774,8 @@ class MagazzinoApp(ctk.CTk):
             self.protocol("WM_DELETE_WINDOW", self.esci)
             return
         menu = pystray.Menu(
-            pystray.MenuItem("Apri Magazzino", lambda *_: self.coda.put(("show",)), default=True),
-            pystray.MenuItem("Esci definitivamente", lambda *_: self.coda.put(("quit",))),
+            pystray.MenuItem(tr("Apri Magazzino"), lambda *_: self.coda.put(("show",)), default=True),
+            pystray.MenuItem(tr("Esci definitivamente"), lambda *_: self.coda.put(("quit",))),
         )
         self.tray = pystray.Icon("magazzino_filamenti", crea_icona(), "Magazzino Filamenti", menu)
         threading.Thread(target=self.tray.run, name="Tray", daemon=True).start()
@@ -1516,10 +1813,12 @@ class MagazzinoApp(ctk.CTk):
                            border_color=COLORE_ACCENTO)
         box.place(relx=0.5, rely=0.5, anchor="center")
         PannelloConferma(box, info, self._esito_conferma,
-                         sottotitolo="PrusaSlicer attende la tua conferma prima di inviare il file"
+                         sottotitolo="Lo Slicer attende la tua conferma prima di inviare il file"
                          ).pack(padx=10, pady=6)
         self._overlay.lift()
+        self._ricorda_visibilita()
         self.mostra()
+        self._adatta_finestra(box)
 
     def _esito_conferma(self, esito: str):
         conn, self._richiesta_attiva = self._richiesta_attiva, None
@@ -1536,14 +1835,14 @@ class MagazzinoApp(ctk.CTk):
         if self._overlay is not None:
             self._overlay.destroy()
             self._overlay = None
-        testi = {"OK": "confermato: invio a Connect in corso", "ANNULLA": "invio annullato",
-                 "SALTA": "controllo saltato, invio senza registrazione"}
+        testi = {"OK": "confermato: invio alla stampante in corso", "ANNULLA": "invio annullato",
+                 "SALTA": "invio senza scalare il filamento"}
         self.aggiungi_log(f"Richiesta PrusaSlicer: {testi.get(esito, esito)}")
         if esito == "OK":
             self.ricarica_tutto()
-            self.tabs.set("Stampanti Live")
         self.after(50, self._mostra_prossima_richiesta)
         self.after(100, self._mostra_stampe_rilevate)
+        self.after(250, self._ripristina_finestra)
 
     # ------------------------------- stampe rilevate (dal display / a PC spento)
     def _mostra_stampe_rilevate(self, anche_rimandate: bool = False):
@@ -1571,7 +1870,9 @@ class MagazzinoApp(ctk.CTk):
         posizione = f"1 di {len(attese)}" if len(attese) > 1 else ""
         PannelloStampaRilevata(box, p, self._esito_rilevata, posizione=posizione).pack(padx=10, pady=6)
         self._overlay_rilevata.lift()
+        self._ricorda_visibilita()
         self.mostra()
+        self._adatta_finestra(box)
 
     def _esito_rilevata(self, azione: str, bobina_id, grammi):
         pid, self._rilevata_id = self._rilevata_id, None
@@ -1590,13 +1891,67 @@ class MagazzinoApp(ctk.CTk):
             else:
                 self._rilevate_rimandate.add(pid)
                 self.aggiungi_log("Stampa rilevata rimandata: la ritrovi con il pulsante "
-                                  "'Stampe da confermare' nella scheda Stampanti Live")
+                                  "'Stampe da confermare' nella scheda Stampanti")
         except Exception:
             log.exception("Errore conferma stampa rilevata")
             messagebox.showerror("Stampa rilevata", "Errore durante la registrazione: vedi magazzino_app.log",
                                  parent=self)
         self.ricarica_tutto()
         self.after(100, self._mostra_stampe_rilevate)
+        self.after(250, self._ripristina_finestra)
+
+    # ------------------------------------------- finestra "a misura" del pannello
+    def _adatta_finestra(self, box):
+        """Ridimensiona la finestra principale alla misura del pannello di conferma, centrata sullo
+        schermo. Le dimensioni di prima tornano con _ripristina_finestra()."""
+        try:
+            self.update_idletasks()
+            if self._geom_salvata is None:
+                self._geom_salvata = (self.state(), self.geometry())
+            if self.state() == "zoomed":
+                self.state("normal")
+            s = self._get_window_scaling()
+            sx, sy, sw, sh = area_schermo(self)
+            w = round(box.winfo_reqwidth() / s) + 24
+            h = min(round(box.winfo_reqheight() / s) + 24, int(sh / s) - 50)
+            self.minsize(w, h)
+            x = sx + (sw - round(w * s)) // 2
+            y = sy + max(0, (sh - round(h * s)) // 2 - 20)
+            self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+        except Exception:
+            log.exception("Finestra non adattata al pannello")
+
+    def _ricorda_visibilita(self):
+        """Prima di mostrare un pannello: ricorda se la finestra era nascosta (tray) o ridotta a icona."""
+        if self._visibilita_prima is None:
+            try:
+                self._visibilita_prima = self.state()
+            except Exception:
+                self._visibilita_prima = "normal"
+
+    def _ripristina_finestra(self):
+        if self._overlay is not None or self._overlay_rilevata is not None:
+            return
+        if self._geom_salvata is not None:
+            stato, geom = self._geom_salvata
+            self._geom_salvata = None
+            try:
+                self.minsize(980, 640)
+                self.geometry(geom)
+                if stato == "zoomed":
+                    self.state("zoomed")
+            except Exception:
+                log.exception("Dimensioni della finestra non ripristinate")
+        prima, self._visibilita_prima = self._visibilita_prima, None
+        # Se prima della conferma il programma era nell'area di notifica (o ridotto a icona) ci torna:
+        # la finestra serviva solo per il pannello.
+        try:
+            if prima == "withdrawn":
+                self.withdraw()
+            elif prima == "iconic":
+                self.iconify()
+        except Exception:
+            log.exception("Finestra non nascosta di nuovo")
 
     def esci(self):
         if self._in_uscita:
@@ -1642,8 +1997,8 @@ class MagazzinoApp(ctk.CTk):
                 elif tipo == "show":
                     self.mostra()
                 elif tipo == "stampa_avviata":
-                    self.tabs.set("Stampanti Live")
-                    self.mostra()
+                    # la stampa si segue dalla scheda Stampanti: niente finestra che si apre da sola
+                    self.ricarica_tutto()
                 elif tipo == "conferma":
                     self._nuova_richiesta(ev[1], ev[2])
                 elif tipo == "cloud_stato":
@@ -1658,7 +2013,7 @@ class MagazzinoApp(ctk.CTk):
                     return
                 elif tipo == "notifica" and self.tray is not None:
                     try:
-                        self.tray.notify(ev[2], ev[1])
+                        self.tray.notify(tr(ev[2]), tr(ev[1]))
                     except Exception:
                         pass
         except queue.Empty:
@@ -1686,6 +2041,43 @@ class MagazzinoApp(ctk.CTk):
             log.exception("Errore ricarica dati")
 
     # ------------------------------------------------------------ TAB 1: live
+    def _stile_schede(self):
+        """Tre pulsanti separati e arrotondati, con icona, al posto della barra grigia
+        condivisa delle schede. tabs.set() resta il modo per cambiare scheda."""
+        icone = {"Magazzino Bobine": "ic_tab_magazzino.png", "Stampanti": "ic_stampanti.png",
+                 "Storico & Impostazioni": "ic_storico.png"}
+        self._pulsanti_schede = {}
+        for nome, file in icone.items():
+            btn = ctk.CTkButton(self.barra_schede, text=nome, image=icona_png(file, 36), compound="left",
+                                height=48, corner_radius=16, border_spacing=8,
+                                font=ctk.CTkFont(size=16, weight="bold"),
+                                command=lambda n=nome: self.tabs.set(n))
+            col = len(self._pulsanti_schede)
+            self.barra_schede.grid_columnconfigure(col, weight=1, uniform="schede")
+            btn.grid(row=0, column=col, sticky="ew", padx=5, pady=(0, 2))
+            self._pulsanti_schede[nome] = btn
+        try:
+            seg = self.tabs._segmented_button
+            seg.grid_forget()
+            self.tabs._set_grid_segmented_button = lambda: None
+        except Exception:
+            log.exception("Barra schede originale non nascosta")
+        imposta_originale = self.tabs.set
+
+        def imposta(nome):
+            imposta_originale(nome)
+            self._colora_pulsanti_schede()
+        self.tabs.set = imposta
+        self._colora_pulsanti_schede()
+
+    def _colora_pulsanti_schede(self):
+        attiva = self.tabs.get()
+        for nome, btn in self._pulsanti_schede.items():
+            if nome == attiva:
+                btn.configure(fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER, text_color="white")
+            else:
+                btn.configure(fg_color=COLORE_CARD_2, hover_color="#454545", text_color="#DDDDDD")
+
     def _costruisci_live(self):
         t = self.tab_live
         t.grid_columnconfigure(0, weight=1)
@@ -1711,27 +2103,27 @@ class MagazzinoApp(ctk.CTk):
         self.txt_log.configure(state="disabled")
 
     def _costruisci_cards(self):
-        """(Ri)crea le card delle stampanti, due per riga; oltre una riga l'area scorre."""
+        """(Ri)crea le card delle stampanti, tre per riga; oltre due righe l'area scorre."""
         if self.area_cards is not None:
             self.area_cards.destroy()
         self.cards = {}
         stampanti = db.get_stampanti()
-        if len(stampanti) > 2:
-            area = ctk.CTkScrollableFrame(self.tab_live, fg_color="transparent", height=390)
+        if len(stampanti) > 6:
+            area = scorrimento_automatico(ctk.CTkScrollableFrame(self.tab_live, fg_color="transparent", height=400))
         else:
             area = ctk.CTkFrame(self.tab_live, fg_color="transparent")
         area.grid(row=1, column=0, sticky="nsew")
-        area.grid_columnconfigure((0, 1), weight=1, uniform="c")
+        area.grid_columnconfigure((0, 1, 2), weight=1, uniform="c")
         self.area_cards = area
         if not stampanti:
             ctk.CTkLabel(area, text="Nessuna stampante configurata.\nPremi \"+ Aggiungi stampante\" e scegli "
                                     "se e' una Prusa (PrusaLink) o una stampante Klipper (Moonraker).",
                          text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=14), justify="center"
-                         ).grid(row=0, column=0, columnspan=2, pady=40)
+                         ).grid(row=0, column=0, columnspan=3, pady=40)
             return
         for i, st in enumerate(stampanti):
             card = CardStampante(area, self, st)
-            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=8, pady=8)
+            card.grid(row=i // 3, column=i % 3, sticky="nsew", padx=6, pady=6)
             self.cards[st["id"]] = card
 
     def apri_impostazioni_stampante(self, stampante_id):
@@ -1756,7 +2148,7 @@ class MagazzinoApp(ctk.CTk):
         if registra:
             log.info(msg)
         self.txt_log.configure(state="normal")
-        self.txt_log.insert("end", f"[{ora()}] {msg}\n")
+        self.txt_log.insert("end", f"[{ora()}] {tr(msg)}\n")
         righe = int(self.txt_log.index("end-1c").split(".")[0])
         if righe > 500:
             self.txt_log.delete("1.0", f"{righe - 500}.0")
@@ -1768,24 +2160,33 @@ class MagazzinoApp(ctk.CTk):
         t = self.tab_mag
         filtri = ctk.CTkFrame(t, fg_color="transparent")
         filtri.pack(fill="x", padx=6, pady=(4, 8))
-        self.var_cerca = ctk.StringVar()
-        self.var_cerca.trace_add("write", lambda *_: self.aggiorna_lista_bobine())
-        ctk.CTkEntry(filtri, textvariable=self.var_cerca, placeholder_text="Cerca marca, colore, numero...",
-                     width=280).pack(side="left")
-        self.var_filtro_mat = ctk.StringVar(value="Tutti")
-        ctk.CTkOptionMenu(filtri, values=["Tutti"] + db.MATERIALI, variable=self.var_filtro_mat,
-                          command=lambda _v: self.aggiorna_lista_bobine(), width=120, fg_color=COLORE_CARD,
+        # Niente textvariable: con una variabile collegata customtkinter non mostra il segnaposto.
+        self.ent_cerca = ctk.CTkEntry(filtri, placeholder_text="Cerca marca, colore, numero", width=280)
+        self.ent_cerca.pack(side="left")
+        self.ent_cerca.bind("<KeyRelease>", lambda _e: self.aggiorna_lista_bobine())
+        self.ent_cerca.bind("<Return>", lambda _e: self.aggiorna_lista_bobine())
+        ctk.CTkButton(filtri, text="🔍", width=36, fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
+                      font=ctk.CTkFont(size=15), command=self.aggiorna_lista_bobine).pack(side="left", padx=(4, 0))
+        self.var_filtro_mat = ctk.StringVar(value="Tutti i tipi")
+        ctk.CTkOptionMenu(filtri, values=["Tutti i tipi"] + [m for m in db.MATERIALI if m != "ALTRO"] + ["Altri"],
+                          variable=self.var_filtro_mat,
+                          command=lambda _v: self.aggiorna_lista_bobine(), width=140, fg_color=COLORE_CARD,
                           button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER
-                          ).pack(side="left", padx=10)
-        self.var_esaurite = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(filtri, text="Mostra anche esaurite", variable=self.var_esaurite,
-                      command=self.aggiorna_lista_bobine, progress_color=COLORE_ACCENTO).pack(side="left", padx=10)
-        ctk.CTkButton(filtri, text="+ Nuova Bobina", fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
-                      font=ctk.CTkFont(weight="bold"),
+                          ).pack(side="left", padx=(10, 0))
+        self.var_filtro_marca = ctk.StringVar(value="Tutte le marche")
+        self.menu_marca = ctk.CTkOptionMenu(filtri, values=["Tutte le marche"] + db.get_marche_filtro(),
+                                            variable=self.var_filtro_marca, dynamic_resizing=False,
+                                            command=lambda _v: self.aggiorna_lista_bobine(), width=170,
+                                            fg_color=COLORE_CARD, button_color=COLORE_ACCENTO,
+                                            button_hover_color=COLORE_ACCENTO_HOVER)
+        self.menu_marca.pack(side="left", padx=10)
+        ctk.CTkButton(filtri, text="Nuova Bobina", image=icona_png("ic_tab_nuova.png", 30), compound="left",
+                      fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER, height=40,
+                      font=ctk.CTkFont(size=14, weight="bold"),
                       command=lambda: DialogNuovaBobina(self, self.ricarica_tutto)).pack(side="right")
         self.lbl_riepilogo = ctk.CTkLabel(t, text="", anchor="w", text_color=COLORE_TESTO_SEC)
         self.lbl_riepilogo.pack(fill="x", padx=8)
-        self.lista_bobine = ctk.CTkScrollableFrame(t, fg_color=COLORE_SFONDO)
+        self.lista_bobine = scorrimento_automatico(ctk.CTkScrollableFrame(t, fg_color=COLORE_SFONDO))
         self.lista_bobine.pack(fill="both", expand=True, padx=4, pady=4)
 
     def aggiorna_lista_bobine(self):
@@ -1793,16 +2194,15 @@ class MagazzinoApp(ctk.CTk):
             return
         for w in self.lista_bobine.winfo_children():
             w.destroy()
-        bobine = db.get_bobine(solo_attive=not self.var_esaurite.get(), testo=self.var_cerca.get(),
-                               materiale=self.var_filtro_mat.get())
-        attive = [b for b in bobine if b["attiva"]]
-        tot_g = sum(b["peso_residuo_g"] or 0 for b in attive)
+        bobine = db.get_bobine(solo_attive=True, testo=self.ent_cerca.get(), materiale=self.var_filtro_mat.get(),
+                               marca=self.var_filtro_marca.get())
+        tot_g = sum(b["peso_residuo_g"] or 0 for b in bobine)
         rie = db.get_riepilogo_numeri(5)
         self.lbl_riepilogo.configure(
-            text=f"{len(attive)} bobine attive mostrate — {tot_g / 1000:.2f} kg totali — "
+            text=f"{len(bobine)} bobine mostrate — {tot_g / 1000:.2f} kg totali — "
                  f"prossimi numeri liberi: {', '.join(f'#{n:02d}' for n in rie['liberi'])}")
         if not bobine:
-            ctk.CTkLabel(self.lista_bobine, text="Nessuna bobina. Usa '+ Nuova Bobina' per iniziare.",
+            ctk.CTkLabel(self.lista_bobine, text="Nessuna bobina. Usa 'Nuova Bobina' per iniziare.",
                          text_color=COLORE_TESTO_SEC).pack(pady=30)
         for b in bobine:
             self._card_bobina(b)
@@ -1810,86 +2210,93 @@ class MagazzinoApp(ctk.CTk):
     def _card_bobina(self, b: dict):
         attiva = bool(b["attiva"])
         card = ctk.CTkFrame(self.lista_bobine, fg_color=COLORE_CARD if attiva else "#232323", corner_radius=10)
-        card.pack(fill="x", padx=4, pady=4)
+        card.pack(fill="x", padx=4, pady=3)
         card.grid_columnconfigure(2, weight=1)
 
         badge = ctk.CTkFrame(card, fg_color=COLORE_CARD_2, corner_radius=8)
-        badge.grid(row=0, column=0, rowspan=2, padx=10, pady=10, sticky="ns")
+        badge.grid(row=0, column=0, rowspan=3, padx=(8, 10), pady=6, sticky="ns")
+        img = immagine_bobina(b["colore_hex"], 40)
+        if img is not None:
+            ctk.CTkLabel(badge, text="", image=img).pack(side="left", padx=(6, 0), pady=4)
+        else:
+            try:
+                ctk.CTkFrame(badge, width=18, height=18, corner_radius=9, fg_color=b["colore_hex"] or "#FF6B00",
+                             border_width=1, border_color="#888888").pack(side="left", padx=(8, 0))
+            except Exception:
+                pass
         ctk.CTkLabel(badge, text=f"#{b['numero_bobina']:02d}" if attiva else "—",
-                     font=ctk.CTkFont(size=22, weight="bold"),
-                     text_color=COLORE_ACCENTO if attiva else "#777777").pack(padx=12, pady=(6, 0))
-        try:
-            ctk.CTkFrame(badge, width=18, height=18, corner_radius=9, fg_color=b["colore_hex"] or "#FF6B00",
-                         border_width=1, border_color="#888888").pack(pady=(2, 8))
-        except Exception:
-            pass
+                     font=ctk.CTkFont(size=20, weight="bold"),
+                     text_color=COLORE_ACCENTO if attiva else "#777777").pack(side="left", padx=(4, 10))
 
         titolo = " ".join(p for p in (b["marca"], b["materiale"], b["colore_nome"]) if p) or "(senza nome)"
         if not attiva:
             titolo += f"   [ESAURITA — era #{b['numero_bobina']:02d}]"
         ctk.CTkLabel(card, text=titolo, font=ctk.CTkFont(size=15, weight="bold"), anchor="w").grid(
-            row=0, column=1, columnspan=2, sticky="w", pady=(10, 0))
+            row=0, column=1, columnspan=2, sticky="w", pady=(6, 0))
 
         info = ctk.CTkFrame(card, fg_color="transparent")
-        info.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(0, 10))
+        info.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(2, 6))
         netto = float(b["peso_netto_iniziale_g"] or 1000.0)
         res = float(b["peso_residuo_g"] or 0.0)
         livello = max(0.0, min(1.0, res / netto)) if netto > 0 else 0.0
         colore_barra = COLORE_KO if livello < 0.15 else ("#F9A825" if livello < 0.35 else COLORE_ACCENTO)
-        barra = ctk.CTkProgressBar(info, width=220, height=12, progress_color=colore_barra)
-        barra.set(livello)
-        barra.pack(side="left", padx=(0, 12))
+        barra_con_percentuale(info, livello, colore_barra, altezza=16).pack(side="left", padx=(0, 12))
         lordo = res + float(b["peso_tara_g"] or 0.0)
-        ess = b["ultima_essiccazione"] or "mai"
+        ess = data_it(b["ultima_essiccazione"])
         extra = ("   |   📷" if b.get("foto") else "") + ("   |   📝" if b.get("note") else "")
-        ctk.CTkLabel(info, text=f"Residuo {res:.1f} g ({livello * 100:.0f}%)   |   Lordo teorico {lordo:.1f} g"
+        ctk.CTkLabel(info, text=f"Residuo {res:.1f} g   |   Lordo teorico {lordo:.1f} g"
                                 f"   |   Essiccata: {ess}{extra}", text_color=COLORE_TESTO_SEC).pack(side="left")
         if b.get("note"):
             anteprima = " ".join((b["note"] or "").split())
             ctk.CTkLabel(card, text=anteprima[:120] + ("…" if len(anteprima) > 120 else ""), anchor="w",
                          text_color="#BBBBBB", font=ctk.CTkFont(size=12, slant="italic")).grid(
-                row=2, column=1, columnspan=2, sticky="w", pady=(0, 8))
+                row=2, column=1, columnspan=2, sticky="w", pady=(0, 6))
 
         if attiva:
             az = ctk.CTkFrame(card, fg_color="transparent")
             az.grid(row=0, column=3, rowspan=3, padx=10, pady=6)
-            kw = dict(height=28, width=150, fg_color=COLORE_CARD_2, hover_color="#444444")
-            ctk.CTkButton(az, text="Dettagli", command=lambda: DialogDettagli(self, b, self._note_salvate),
-                          **(kw | {"fg_color": "#4A3020", "hover_color": "#5C3A24"})).pack(pady=2)
-            ctk.CTkButton(az, text="Ricalibra Bilancia", command=lambda: self._ricalibra(b), **kw).pack(pady=2)
-            ctk.CTkButton(az, text="Essiccata Oggi", command=lambda: self._essiccata(b), **kw).pack(pady=2)
-            ctk.CTkButton(az, text="Esaurita / Libera Numero", command=lambda: self._esaurita(b),
-                          **(kw | {"hover_color": COLORE_KO})).pack(pady=2)
+            kw = dict(height=30, width=110, fg_color=COLORE_CARD_2, hover_color="#444444")
+            ctk.CTkButton(az, text="Dettagli", command=lambda: self._apri_dettagli(b),
+                          **(kw | {"fg_color": "#4A3020", "hover_color": "#5C3A24"})).pack(side="left", padx=3)
+            ctk.CTkButton(az, text="Elimina", command=lambda: self._elimina(b),
+                          **(kw | {"hover_color": COLORE_KO})).pack(side="left", padx=3)
 
-    def _ricalibra(self, b):
-        v = chiedi_numero(self, "Ricalibra Bilancia",
+    def _apri_dettagli(self, b):
+        DialogDettagli(self, b, self._note_salvate, on_ricalibra=self._ricalibra, on_essiccata=self._essiccata)
+
+    def _ricalibra(self, b, parent=None):
+        v = chiedi_numero(parent or self, "Ricalibra Bilancia",
                           f"Bobina #{b['numero_bobina']:02d}: peso LORDO attuale sulla bilancia (g)?\n"
                           f"Verra' sottratta la tara di {b['peso_tara_g']:.0f} g.")
         if v is None:
-            return
+            return False
         nuovo = db.ricalibra_peso_lordo(b["id"], v)
         self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} ricalibrata: {b['peso_residuo_g']:.1f} -> {nuovo:.1f} g")
         self.ricarica_tutto()
+        return True
 
-    def _essiccata(self, b):
+    def _essiccata(self, b, parent=None):
         db.segna_essiccata(b["id"])
         self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} segnata come essiccata oggi")
         self.ricarica_tutto()
+        return True
 
     def _note_salvate(self, b, note):
         self.aggiungi_log(f"Note della bobina #{b['numero_bobina']:02d} " + ("salvate" if note else "cancellate"))
         self.ricarica_tutto()
 
-    def _esaurita(self, b):
-        extra = "\nNote e foto della bobina verranno cancellate." if (b.get("note") or b.get("foto")) else ""
-        if not messagebox.askyesno("Conferma",
-                                   f"Segnare la bobina #{b['numero_bobina']:02d} come esaurita?\n"
-                                   "Il numero tornera' libero, lo storico consumi viene conservato." + extra,
-                                   parent=self):
+    def _elimina(self, b):
+        nome = " ".join(p for p in (b["marca"], b["materiale"], b["colore_nome"]) if p) or "(senza nome)"
+        if not messagebox.askyesno(
+                "Elimina bobina",
+                f"Eliminare definitivamente la bobina #{b['numero_bobina']:02d} {nome}?\n\n"
+                "Verranno cancellati i dati della bobina, le note e la foto (anche da Google Drive "
+                f"e dal telefono). Il numero #{b['numero_bobina']:02d} tornera' libero.\n"
+                "Lo storico dei consumi resta.\n\nL'operazione non si puo' annullare.",
+                icon="warning", parent=self):
             return
-        db.marca_esaurita(b["id"])
-        self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} archiviata: numero di nuovo libero"
-                          + (", note e foto cancellate" if extra else ""))
+        db.elimina_bobina(b["id"])
+        self.aggiungi_log(f"Bobina #{b['numero_bobina']:02d} {nome} eliminata: numero di nuovo libero")
         self.ricarica_tutto()
 
     # --------------------------------------------- TAB 3: storico/impostazioni
@@ -1904,20 +2311,58 @@ class MagazzinoApp(ctk.CTk):
         for i, (nome, w) in enumerate(self.COLONNE_STORICO):
             ctk.CTkLabel(intest, text=nome, width=w, anchor="w", font=ctk.CTkFont(weight="bold")).grid(
                 row=0, column=i, padx=4, pady=4)
-        self.tab_storico = ctk.CTkScrollableFrame(t, fg_color=COLORE_SFONDO, height=120)
+        self.tab_storico = scorrimento_automatico(ctk.CTkScrollableFrame(t, fg_color=COLORE_SFONDO, height=120))
         self.tab_storico.pack(fill="both", expand=True, padx=8, pady=(0, 8))
 
-        ctk.CTkLabel(t, text="Le impostazioni delle stampanti (IP, utente, password) si aprono con l'icona "
-                              "dell'ingranaggio su ogni stampante nella scheda Stampanti Live.",
-                     text_color=COLORE_TESTO_SEC, anchor="w").pack(fill="x", padx=12, pady=(0, 2))
-
         self._costruisci_cloud(t)
+        self._costruisci_lingua(t)
 
         self.var_avvio = ctk.BooleanVar(value=avvio_automatico_attivo())
         ctk.CTkSwitch(t, text="Avvia con Windows (nascosto vicino all'orologio): le stampe vengono "
                               "monitorate anche senza aprire il programma",
                       variable=self.var_avvio, progress_color=COLORE_ACCENTO,
                       command=self._cambia_avvio_automatico).pack(anchor="w", padx=12, pady=(2, 8))
+
+    # --------------------------------------------- lingua
+    def _costruisci_lingua(self, master):
+        f = ctk.CTkFrame(master, fg_color=COLORE_CARD, corner_radius=10)
+        f.pack(fill="x", padx=8, pady=(6, 2))
+        ctk.CTkLabel(f, text="Lingua", font=ctk.CTkFont(size=14, weight="bold"),
+                     text_color=COLORE_ACCENTO).pack(side="left", padx=10, pady=8)
+        nomi = list(lingue.LINGUE.values())
+        attuale = lingue.LINGUE.get(lingue.lingua_corrente(), "English")
+        self.var_lingua = ctk.StringVar(value=attuale)
+        ctk.CTkOptionMenu(f, values=nomi, variable=self.var_lingua, width=160,
+                          fg_color=COLORE_CARD_2, button_color=COLORE_ACCENTO,
+                          command=self._cambia_lingua).pack(side="left", padx=6, pady=8)
+
+    def _cambia_lingua(self, nome):
+        codice = next((c for c, n in lingue.LINGUE.items() if n == nome), lingue.PREDEFINITA)
+        if codice == lingue.lingua_corrente():
+            return
+        db.set_impostazione("lingua", codice)
+        vecchia = lingue.lingua_corrente()
+        lingue.imposta_lingua(codice)  # la domanda appare gia' nella nuova lingua
+        riavvia = messagebox.askyesno(tr("Lingua"), tr(
+            "La lingua cambia al prossimo avvio del programma. Riavviarlo adesso?"), parent=self)
+        lingue.imposta_lingua(vecchia)
+        if riavvia:
+            self._riavvia()
+
+    def _riavvia(self):
+        """Chiude e rilancia il programma (la porta TCP si libera prima del nuovo avvio)."""
+        import subprocess
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable]
+        else:
+            cmd = [sys.executable, os.path.join(BASE_DIR, "magazzino_app.py")]
+        self.esci()
+        flag = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        try:
+            env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+            subprocess.Popen(cmd, cwd=BASE_DIR, creationflags=flag, close_fds=True, env=env)
+        except Exception:
+            log.exception("Riavvio non riuscito")
 
     # --------------------------------------------- sincronizzazione app Android
     def _costruisci_cloud(self, master):
@@ -2052,6 +2497,8 @@ def main():
             invia_a_istanza(b"REFRESH")
         return 0
     db.init_db()
+    lingue.imposta_lingua(db.get_impostazione("lingua", lingue.PREDEFINITA))
+    lingue.installa_tkinter()
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("dark-blue")
     app = MagazzinoApp(srv, avvio_minimizzato=minimizzato)

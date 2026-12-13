@@ -1,10 +1,21 @@
 package it.magazzino.filamenti.ui
 
 import android.net.Uri
+import kotlin.math.roundToInt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.Canvas
+import it.magazzino.filamenti.R
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,10 +23,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -26,7 +40,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +51,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import it.magazzino.filamenti.data.passaFiltroMarca
+import it.magazzino.filamenti.data.passaFiltroMateriale
+import it.magazzino.filamenti.data.MARCHE_PRINCIPALI
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -41,12 +62,20 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import it.magazzino.filamenti.data.Lingua
+import it.magazzino.filamenti.data.t
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,15 +129,20 @@ fun AppMagazzino(vm: AppViewModel = viewModel()) {
     var scheda by rememberSaveable { mutableIntStateOf(if (vm.archivio.configurato) 0 else 2) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(stato.messaggio) {
-        stato.messaggio?.let { snackbar.showSnackbar(it); vm.messaggioMostrato() }
+        stato.messaggio?.let { snackbar.showSnackbar(t(it)); vm.messaggioMostrato() }
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
-                listOf("📦" to "Magazzino", "📷" to "Nuova bobina", "⚙" to "Impostazioni").forEachIndexed { i, (ic, nome) ->
+                listOf<Pair<Int?, String>>(R.drawable.ic_tab_magazzino to "Magazzino", R.drawable.ic_tab_nuova to "Nuova bobina",
+                    null to "Impostazioni").forEachIndexed { i, (ic, nome) ->
                     NavigationBarItem(selected = scheda == i, onClick = { scheda = i },
-                        icon = { Text(ic, fontSize = 20.sp) }, label = { Text(nome) })
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF5C3A24)),
+                        icon = {
+                            if (ic != null) Image(painterResource(ic), null, Modifier.size(30.dp), contentScale = ContentScale.Fit)
+                            else Text("⚙", fontSize = 20.sp)
+                        }, label = { Text(nome) })
                 }
             }
         },
@@ -128,17 +162,24 @@ fun AppMagazzino(vm: AppViewModel = viewModel()) {
 fun SchermataMagazzino(vm: AppViewModel) {
     val stato by vm.stato.collectAsState()
     var cerca by rememberSaveable { mutableStateOf("") }
-    var filtro by rememberSaveable { mutableStateOf("Tutti") }
+    var filtro by rememberSaveable { mutableStateOf("Tutti i tipi") }
+    var filtroMarca by rememberSaveable { mutableStateOf("Tutte le marche") }
     var dettagliId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var eliminaId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var mostraInviate by rememberSaveable { mutableStateOf(false) }
     val inv = stato.inventario
+    if (mostraInviate) DialogInviate(vm, stato.inviate, onChiudi = { mostraInviate = false })
+    inv?.bobine?.firstOrNull { it.id == eliminaId }?.let { b ->
+        DialogConfermaElimina(b, onConferma = { vm.operazione(b, "elimina"); eliminaId = null }, onAnnulla = { eliminaId = null })
+    }
     inv?.bobine?.firstOrNull { it.id == dettagliId }?.let { b ->
         DialogDettagli(vm, b, onChiudi = { dettagliId = null })
     }
     val bobine = (inv?.bobine ?: emptyList()).filter { b ->
-        (filtro == "Tutti" || b.materiale == filtro) &&
+        passaFiltroMateriale(b.materiale, filtro) && passaFiltroMarca(b.marca, filtroMarca) &&
             (cerca.isBlank() || b.descrizione.contains(cerca, true) || b.numero.toString() == cerca.trim().trimStart('#', '0'))
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -146,84 +187,165 @@ fun SchermataMagazzino(vm: AppViewModel) {
                     val tot = (inv?.bobine ?: emptyList()).sumOf { it.residuo } / 1000.0
                     Text(
                         if (inv == null) "Nessun elenco ricevuto dal PC"
-                        else "${inv.bobine.size} bobine — %.2f kg — aggiornato %s".format(tot, inv.aggiornato.replace("T", " ").take(16)),
+                        else "${inv.bobine.size} bobine — %.2f kg — agg. %s".format(tot, inv.aggiornato.let { s ->
+                            if (s.length >= 16) "${s.substring(8, 10)}/${s.substring(5, 7)} ${s.substring(11, 16)}" else s }),
                         color = TestoSecondario, fontSize = 13.sp,
                     )
                 }
+                val nAttesa = stato.inviate.count { it.numeroAssegnato == null }
+                Box(Modifier.clip(CircleShape).clickable { mostraInviate = true }.padding(6.dp), contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.ic_inviate), "Inviate dal telefono", Modifier.size(34.dp), contentScale = ContentScale.Fit)
+                    if (nAttesa > 0) Box(Modifier.align(Alignment.TopEnd).size(16.dp).clip(CircleShape).background(Arancione),
+                        contentAlignment = Alignment.Center) { Text("$nAttesa", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+                }
                 if (stato.inAggiornamento) CircularProgressIndicator(Modifier.size(28.dp))
-                else TextButton(onClick = { vm.aggiorna() }) { Text("⟳ Aggiorna") }
+                else TextButton(onClick = { vm.aggiorna() }, contentPadding = PaddingValues(6.dp)) { Text("⟳", fontSize = 26.sp) }
             }
             stato.ultimoErrore?.let { Text(it, color = Color(0xFFE57373), fontSize = 13.sp) }
         }
-        val inAttesa = stato.inviate.filter { it.numeroAssegnato == null }
-        val recenti = stato.inviate.filter { it.numeroAssegnato != null }.takeLast(3)
-        if (inAttesa.isNotEmpty() || recenti.isNotEmpty()) item {
-            Card(colors = CardDefaults.cardColors(containerColor = Card2)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Inviate dal telefono", fontWeight = FontWeight.Bold)
-                    inAttesa.forEach { Text("⏳ #%02d %s — in attesa del PC".format(it.numeroProposto, it.descrizione), fontSize = 13.sp) }
-                    recenti.forEach {
-                        val cambiato = it.numeroAssegnato != it.numeroProposto
-                        Text("✅ %s → #%02d%s".format(it.descrizione, it.numeroAssegnato,
-                            if (cambiato) " (numero cambiato: scrivi #%02d sulla flangia)".format(it.numeroAssegnato) else ""),
-                            fontSize = 13.sp, color = if (cambiato) Color(0xFFFFB74D) else Color.Unspecified)
-                    }
-                }
-            }
-        }
         item {
+            val focus = LocalFocusManager.current
             OutlinedTextField(cerca, { cerca = it }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Cerca marca, colore, numero") })
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                (listOf("Tutti") + MATERIALI.take(4)).forEach { m ->
-                    val sel = filtro == m
-                    Text(m, Modifier.clip(RoundedCornerShape(16.dp)).background(if (sel) Arancione else Card2)
-                        .clickable { filtro = m }.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 13.sp)
-                }
-                Text("…", Modifier.clip(RoundedCornerShape(16.dp)).background(if (filtro in MATERIALI.drop(4)) Arancione else Card2)
-                    .clickable { filtro = MATERIALI.drop(4).let { l -> l[(l.indexOf(filtro) + 1) % l.size] } }
-                    .padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 13.sp)
+                label = { Text("Cerca marca, colore, numero") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                trailingIcon = {
+                    Text("🔍", fontSize = 20.sp, modifier = Modifier.clip(CircleShape)
+                        .clickable { focus.clearFocus() }.padding(10.dp))
+                })
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MenuFiltro(filtro, listOf("Tutti i tipi") + MATERIALI.filter { it != "ALTRO" } + "Altri",
+                    { filtro = it }, Modifier.weight(1f))
+                MenuFiltro(filtroMarca, listOf("Tutte le marche") + MARCHE_PRINCIPALI + "Altre",
+                    { filtroMarca = it }, Modifier.weight(1.3f))
             }
-            if (filtro in MATERIALI.drop(4)) Text("Filtro: $filtro (tocca … per cambiare)", color = TestoSecondario, fontSize = 12.sp)
         }
-        items(bobine, key = { it.id }) { b -> CardBobina(b, onDettagli = { dettagliId = b.id }) }
+        items(bobine, key = { it.id }) { b -> CardBobina(b, onDettagli = { dettagliId = b.id }, onElimina = { eliminaId = b.id }) }
         if (inv != null && bobine.isEmpty()) item { Text("Nessuna bobina trovata.", color = TestoSecondario) }
     }
 }
 
 @Composable
-private fun CardBobina(b: Bobina, onDettagli: () -> Unit) {
+private fun CardBobina(b: Bobina, onDettagli: () -> Unit, onElimina: () -> Unit) {
+    val ellissi = androidx.compose.ui.text.style.TextOverflow.Ellipsis
     Card(Modifier.clickable { onDettagli() }, colors = CardDefaults.cardColors(containerColor = MaterialTheme_card())) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(colore(b.coloreHex))
-                .border(2.dp, Color(0x55FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                Text("%02d".format(b.numero), fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                    color = if (colore(b.coloreHex).let { it.red * 0.3f + it.green * 0.59f + it.blue * 0.11f } > 0.6f) Color.Black else Color.White)
-            }
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            DisegnoBobina(b.coloreHex, Modifier.size(width = 36.dp, height = 44.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("#%02d  %s".format(b.numero, b.descrizione), fontWeight = FontWeight.Bold)
-                val frazione = if (b.nettoIniziale > 0) (b.residuo / b.nettoIniziale).coerceIn(0.0, 1.0) else 0.0
-                LinearProgressIndicator(progress = { frazione.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    color = if (frazione < 0.15) Rosso else Arancione)
-                val extra = buildList {
-                    if (b.montataSu.isNotBlank()) add("montata su ${b.montataSu}")
-                    if (b.essiccazione.isNotBlank()) add("essiccata ${b.essiccazione}")
-                }.joinToString(" · ")
-                if (extra.isNotBlank()) Text(extra, color = TestoSecondario, fontSize = 12.sp)
-                if (b.note.isNotBlank()) Text("📝 " + b.note.replace("\n", " "), color = Color(0xFFBBBBBB),
-                    fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text("%.0f g".format(b.residuo), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Arancione)
-                Text("lordo %.0f g".format(b.residuo + b.tara), color = TestoSecondario, fontSize = 11.sp)
-                TextButton(onClick = onDettagli, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text((if (b.foto.isNotBlank()) "📷 " else "") + "Dettagli", fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("#%02d  %s".format(b.numero, b.descrizione), Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp, maxLines = 1, overflow = ellissi)
+                    Text("%.0f g".format(b.residuo), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Arancione)
                 }
+                val frazione = if (b.nettoIniziale > 0) (b.residuo / b.nettoIniziale).coerceIn(0.0, 1.0) else 0.0
+                BarraLivello(frazione)
+                val info = buildList {
+                    add("lordo %.0f g".format(b.residuo + b.tara))
+                    if (b.essiccazione.isNotBlank()) add("essiccata ${b.essiccazioneIt}")
+                    if (b.montataSu.isNotBlank()) add("su ${b.montataSu}")
+                }.joinToString(" · ")
+                Text(info, color = TestoSecondario, fontSize = 11.sp, maxLines = 1, overflow = ellissi)
+                if (b.note.isNotBlank()) Text("📝 " + b.note.replace("\n", " "), color = Color(0xFFBBBBBB),
+                    fontSize = 11.sp, maxLines = 1, overflow = ellissi)
+            }
+            Spacer(Modifier.width(6.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.width(84.dp).clip(RoundedCornerShape(8.dp)).background(Card2).clickable { onDettagli() }
+                    .padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center) {
+                    if (b.foto.isNotBlank()) { IconaFotocamera(Modifier.size(14.dp), Arancione); Spacer(Modifier.width(3.dp)) }
+                    Text("Dettagli", fontSize = 12.sp, color = Arancione)
+                }
+                Text("Elimina", Modifier.width(84.dp).clip(RoundedCornerShape(8.dp)).background(Card2).clickable { onElimina() }
+                    .padding(vertical = 5.dp), fontSize = 12.sp, color = Rosso,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
+}
+
+/** Il disegno della bobina dell'icona con il filo del colore della bobina. */
+@Composable
+fun DisegnoBobina(hex: String, modifier: Modifier = Modifier) {
+    var c = colore(hex)
+    if (c.red * 0.3f + c.green * 0.59f + c.blue * 0.11f < 0.2f)  // filo scuro: schiarito per vedere le spire
+        c = Color((c.red + 0.22f).coerceAtMost(1f), (c.green + 0.22f).coerceAtMost(1f), (c.blue + 0.22f).coerceAtMost(1f))
+    Box(modifier) {
+        Image(painterResource(R.drawable.bobina_corpo), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        Image(painterResource(R.drawable.bobina_filo), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+            colorFilter = ColorFilter.tint(c, BlendMode.Modulate))
+    }
+}
+
+/** Icona fotocamera moderna a linee (corpo arrotondato, mirino, obiettivo), del colore indicato. */
+@Composable
+fun IconaFotocamera(modifier: Modifier = Modifier, colore: Color = Color.White) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height; val s = w * 0.09f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = s, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        val corpo = androidx.compose.ui.graphics.Path().apply {
+            val top = h * 0.30f; val bottom = h * 0.86f; val l = w * 0.08f; val r = w * 0.92f; val rr = w * 0.12f
+            moveTo(l + rr, top)
+            lineTo(w * 0.33f, top); lineTo(w * 0.40f, h * 0.17f); lineTo(w * 0.60f, h * 0.17f); lineTo(w * 0.67f, top)
+            lineTo(r - rr, top); quadraticTo(r, top, r, top + rr)
+            lineTo(r, bottom - rr); quadraticTo(r, bottom, r - rr, bottom)
+            lineTo(l + rr, bottom); quadraticTo(l, bottom, l, bottom - rr)
+            lineTo(l, top + rr); quadraticTo(l, top, l + rr, top); close()
+        }
+        drawPath(corpo, colore, style = stroke)
+        drawCircle(colore, radius = w * 0.17f, center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.57f), style = stroke)
+        drawCircle(colore, radius = s * 0.6f, center = androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.43f))
+    }
+}
+
+/** Barra del filo rimasto, spessa, con la percentuale scritta al centro. */
+@Composable
+private fun BarraLivello(frazione: Double) {
+    val f = frazione.coerceIn(0.0, 1.0).toFloat()
+    val colore = when { f < 0.15f -> Rosso; f < 0.35f -> Color(0xFFF9A825); else -> Arancione }
+    Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(18.dp).clip(RoundedCornerShape(9.dp))
+        .background(Color(0xFF4A4A4A)), contentAlignment = Alignment.Center) {
+        if (f > 0f) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(f)
+            .clip(RoundedCornerShape(9.dp)).background(colore))
+        Text("%d%%".format((f * 100).roundToInt()), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    }
+}
+
+/** Registro delle bobine inviate dal telefono, aperto dal pulsante 📤 in alto. */
+@Composable
+private fun DialogInviate(vm: AppViewModel, inviate: List<it.magazzino.filamenti.data.BobinaInviata>, onChiudi: () -> Unit) {
+    var conferma by remember { mutableStateOf(false) }
+    val completate = inviate.count { it.numeroAssegnato != null }
+    if (conferma) {
+        AlertDialog(onDismissRequest = { conferma = false },
+            title = { Text("Cancellare il registro?") },
+            text = { Text("Verranno tolte dal registro le $completate bobine già registrate dal PC. " +
+                "Le bobine restano in magazzino; quelle ancora in attesa del PC rimangono nell'elenco.") },
+            confirmButton = { TextButton(onClick = { vm.cancellaLogInviate(); conferma = false }) { Text("Cancella", color = Rosso) } },
+            dismissButton = { TextButton(onClick = { conferma = false }) { Text("Annulla") } })
+    }
+    AlertDialog(onDismissRequest = onChiudi,
+        title = { Text("Inviate dal telefono") },
+        text = {
+            if (inviate.isEmpty()) Text("Nessuna bobina inviata dal telefono.", color = TestoSecondario)
+            else LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(inviate.reversed()) {
+                    val quando = it.inviata.replace("T", " ").take(16)
+                    if (it.numeroAssegnato == null) {
+                        Text("⏳ #%02d %s\n     in attesa del PC — %s".format(it.numeroProposto, it.descrizione, quando), fontSize = 13.sp)
+                    } else {
+                        val cambiato = it.numeroAssegnato != it.numeroProposto
+                        Text("✅ #%02d %s%s\n     %s".format(it.numeroAssegnato, it.descrizione,
+                            if (cambiato) "\n     numero cambiato: scrivi #%02d sulla flangia".format(it.numeroAssegnato) else "", quando),
+                            fontSize = 13.sp, color = if (cambiato) Color(0xFFFFB74D) else Color.Unspecified)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onChiudi) { Text("Chiudi") } },
+        dismissButton = { if (completate > 0) TextButton(onClick = { conferma = true }) { Text("Cancella log", color = Rosso) } })
 }
 
 @Composable
@@ -236,6 +358,39 @@ private sealed interface StatoFoto {
     data class Errore(val messaggio: String) : StatoFoto
 }
 
+@Composable
+private fun DialogConfermaElimina(b: Bobina, onConferma: () -> Unit, onAnnulla: () -> Unit) = AlertDialog(
+    onDismissRequest = onAnnulla,
+    title = { Text("Eliminare la bobina #%02d?".format(b.numero)) },
+    text = {
+        Text("${b.descrizione}\n\nVerranno cancellati i dati della bobina, le note e la foto, anche sul PC e su " +
+            "Google Drive. Il numero #%02d tornerà libero. Lo storico dei consumi sul PC resta.\n\n".format(b.numero) +
+            "L'operazione non si può annullare.")
+    },
+    confirmButton = { TextButton(onClick = onConferma) { Text("Elimina", color = Rosso) } },
+    dismissButton = { TextButton(onClick = onAnnulla) { Text("Annulla") } },
+)
+
+@Composable
+private fun DialogRicalibra(b: Bobina, onConferma: (Double) -> Unit, onAnnulla: () -> Unit) {
+    var testo by remember { mutableStateOf("") }
+    val lordo = testo.replace(",", ".").toDoubleOrNull()
+    AlertDialog(
+        onDismissRequest = onAnnulla,
+        title = { Text("Ricalibra bilancia #%02d".format(b.numero)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pesa la bobina e inserisci il peso LORDO. Verrà sottratta la tara di %.0f g.".format(b.tara))
+                OutlinedTextField(testo, { testo = it }, singleLine = true, label = { Text("Peso lordo (g)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                if (lordo != null) Text("Residuo: %.0f g".format(maxOf(0.0, lordo - b.tara)), color = Arancione)
+            }
+        },
+        confirmButton = { TextButton(onClick = { lordo?.let(onConferma) }, enabled = lordo != null && lordo >= 0) { Text("Salva") } },
+        dismissButton = { TextButton(onClick = onAnnulla) { Text("Annulla") } },
+    )
+}
+
 private fun messaggioCloud(e: Exception): String {
     val m = e.message ?: e.toString()
     return if ("Azione sconosciuta" in m)
@@ -244,6 +399,7 @@ private fun messaggioCloud(e: Exception): String {
 }
 
 /** Dettagli di una bobina: foto scattata col telefono e note (sincronizzate col PC). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
     var note by rememberSaveable(b.id) { mutableStateOf(b.note) }
@@ -252,6 +408,12 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
     var inInvioFoto by remember { mutableStateOf(false) }
     var erroreFoto by remember { mutableStateOf<String?>(null) }
     var confermaTogli by remember { mutableStateOf(false) }
+    var chiediRicalibra by remember { mutableStateOf(false) }
+    var confermaElimina by remember { mutableStateOf(false) }
+    if (chiediRicalibra) DialogRicalibra(b, onConferma = { vm.operazione(b, "ricalibra", it); chiediRicalibra = false },
+        onAnnulla = { chiediRicalibra = false })
+    if (confermaElimina) DialogConfermaElimina(b, onConferma = { confermaElimina = false; vm.operazione(b, "elimina"); onChiudi() },
+        onAnnulla = { confermaElimina = false })
     fun cambiaFoto(uri: Uri?) {
         inInvioFoto = true; erroreFoto = null
         scope.launch {
@@ -289,7 +451,7 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     Text("#%02d  %s".format(b.numero, b.descrizione), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Arancione)
                 }
-                Text("Residuo %.0f g · tara %.0f g · essiccata: %s".format(b.residuo, b.tara, b.essiccazione.ifBlank { "mai" }),
+                Text("Residuo %.0f g · tara %.0f g · essiccata: %s".format(b.residuo, b.tara, b.essiccazioneIt.ifBlank { "mai" }),
                     color = TestoSecondario, fontSize = 13.sp)
                 Text("Foto", fontWeight = FontWeight.Bold)
                 Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).clip(RoundedCornerShape(10.dp)).background(Card2),
@@ -316,7 +478,7 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                         val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
                         uriScatto = u
                         scatta.launch(u)
-                    }, enabled = !inInvioFoto, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("📷 Scatta") }
+                    }, enabled = !inInvioFoto, contentPadding = PaddingValues(horizontal = 10.dp)) { IconaFotocamera(Modifier.size(18.dp), LocalContentColor.current); Spacer(Modifier.width(6.dp)); Text("Scatta") }
                     OutlinedButton(onClick = {
                         galleria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }, enabled = !inInvioFoto, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Galleria") }
@@ -326,8 +488,20 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                 Text("Note", fontWeight = FontWeight.Bold)
                 OutlinedTextField(note, { note = it.take(2000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp),
                     placeholder = { Text("Es. stampa bene a 215 °C, essiccare prima dell'uso...") })
-                Text("Note e foto vengono cancellate quando la bobina è segnata come esaurita sul PC.",
+                Text("Note e foto vengono cancellate quando la bobina viene eliminata.",
                     color = TestoSecondario, fontSize = 11.sp)
+                Text("Gestione bobina", fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { chiediRicalibra = true }, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text("⚖ Ricalibra")
+                    }
+                    OutlinedButton(onClick = { vm.operazione(b, "essiccata") }, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text("Essiccata oggi")
+                    }
+                    OutlinedButton(onClick = { confermaElimina = true }, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text("Elimina", color = Rosso)
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onChiudi) { Text("Chiudi") }
                     Spacer(Modifier.width(8.dp))
@@ -352,8 +526,12 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
         uri?.let { vm.analizzaFoto(it) }
     }
     val m = stato.modulo
+    var sceltaColore by remember { mutableStateOf(false) }
+    if (sceltaColore) DialogColore(m.coloreHex, m.coloreNome,
+        onConferma = { hex, nome -> vm.modifica(m.copy(coloreHex = hex, coloreNome = nome)); sceltaColore = false },
+        onAnnulla = { sceltaColore = false })
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Nuova bobina", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Arancione)
         Text("Fotografa l'etichetta: Gemini legge marca, materiale, colore e peso. Controlla i dati e invia al PC.",
             color = TestoSecondario, fontSize = 13.sp)
@@ -363,7 +541,7 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
                 val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
                 uriScatto = u
                 scatta.launch(u)
-            }, Modifier.weight(1f).height(52.dp), enabled = !stato.inAnalisi) { Text("📷 Fotografa etichetta") }
+            }, Modifier.weight(1f).height(52.dp), enabled = !stato.inAnalisi) { IconaFotocamera(Modifier.size(22.dp), Color.White); Spacer(Modifier.width(8.dp)); Text("Fotografa etichetta") }
             OutlinedButton(onClick = {
                 galleria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, Modifier.height(52.dp), enabled = !stato.inAnalisi) { Text("Galleria") }
@@ -382,15 +560,18 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
             Campo("Numero (#)", m.numero, { vm.modifica(m.copy(numero = it.filter(Char::isDigit))) }, Modifier.width(120.dp), numerico = true)
             Text("Primo libero: #%02d\nscrivilo sulla flangia".format(libero), color = TestoSecondario, fontSize = 12.sp)
         }
-        Campo("Marca", m.marca, { vm.modifica(m.copy(marca = it)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Campo("Marca", m.marca, { vm.modifica(m.copy(marca = it)) }, Modifier.weight(1.3f))
             MenuMateriale(m.materiale, { vm.modifica(m.copy(materiale = it)) }, Modifier.weight(1f))
-            Campo("Variante (Silk, CF...)", m.variante, { vm.modifica(m.copy(variante = it)) }, Modifier.weight(1f))
         }
+        Campo("Variante (Silk, CF, Matte...)", m.variante, { vm.modifica(m.copy(variante = it)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Campo("Colore", m.coloreNome, { vm.modifica(m.copy(coloreNome = it)) }, Modifier.weight(1f))
-            Campo("HEX", m.coloreHex, { vm.modifica(m.copy(coloreHex = it.take(7))) }, Modifier.width(110.dp))
-            Box(Modifier.size(40.dp).clip(CircleShape).background(colore(m.coloreHex)).border(1.dp, Color.Gray, CircleShape))
+            Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { sceltaColore = true }.padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                DisegnoBobina(m.coloreHex, Modifier.size(width = 40.dp, height = 48.dp))
+                Text("cambia", fontSize = 10.sp, color = TestoSecondario)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Campo("Peso netto (g)", m.pesoNetto, { vm.modifica(m.copy(pesoNetto = it)) }, Modifier.weight(1f), numerico = true)
@@ -402,8 +583,8 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
         }
         Text("Peso lordo: lascialo vuoto se la bobina è nuova (residuo = peso netto). Se è già usata, pesala sulla bilancia.",
             color = TestoSecondario, fontSize = 12.sp)
-        OutlinedTextField(m.note, { vm.modifica(m.copy(note = it.take(2000))) }, Modifier.fillMaxWidth().heightIn(min = 80.dp),
-            label = { Text("Note (facoltative)") })
+        OutlinedTextField(m.note, { vm.modifica(m.copy(note = it.take(2000))) }, Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            label = { Text("Note (facoltative)") }, textStyle = LocalTextStyle.current.copy(fontSize = 15.sp))
         if (m.diametro.isNotBlank() || m.temperature.isNotBlank())
             Text("Letto anche: " + listOf(m.diametro.takeIf { it.isNotBlank() }?.let { "Ø $it mm" }, m.temperature.takeIf { it.isNotBlank() })
                 .filterNotNull().joinToString(" · "), color = TestoSecondario, fontSize = 12.sp)
@@ -420,7 +601,7 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
 private fun Campo(etichetta: String, valore: String, onCambia: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth(),
                   numerico: Boolean = false, password: Boolean = false) {
     var visibile by remember { mutableStateOf(false) }
-    OutlinedTextField(valore, onCambia, modifier, label = { Text(etichetta) }, singleLine = true,
+    CampoCompatto(valore, onCambia, etichetta, modifier,
         keyboardOptions = KeyboardOptions(keyboardType = when {
             password -> KeyboardType.Password
             numerico -> KeyboardType.Decimal
@@ -431,18 +612,165 @@ private fun Campo(etichetta: String, valore: String, onCambia: (String) -> Unit,
     )
 }
 
+/** Come OutlinedTextField ma meno alto (il componente standard impone 56 dp). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CampoCompatto(valore: String, onCambia: (String) -> Unit, etichetta: String, modifier: Modifier = Modifier,
+                          readOnly: Boolean = false, keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+                          visualTransformation: VisualTransformation = VisualTransformation.None,
+                          trailingIcon: (@Composable () -> Unit)? = null) {
+    val interazione = remember { MutableInteractionSource() }
+    val colori = OutlinedTextFieldDefaults.colors()
+    BasicTextField(valore, onCambia, modifier, readOnly = readOnly, singleLine = true,
+        textStyle = LocalTextStyle.current.copy(fontSize = 15.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(Arancione), keyboardOptions = keyboardOptions,
+        visualTransformation = visualTransformation, interactionSource = interazione) { campo ->
+        OutlinedTextFieldDefaults.DecorationBox(value = valore, innerTextField = campo, enabled = true, singleLine = true,
+            visualTransformation = visualTransformation, interactionSource = interazione,
+            label = { Text(etichetta, fontSize = 13.sp) }, trailingIcon = trailingIcon, colors = colori,
+            contentPadding = OutlinedTextFieldDefaults.contentPadding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            container = { OutlinedTextFieldDefaults.Container(enabled = true, isError = false, interactionSource = interazione, colors = colori) })
+    }
+}
+
+/** Menu a tendina dei filtri del magazzino, nello stile del programma Windows (freccia arancione). */
+@Composable
+private fun MenuFiltro(valore: String, voci: List<String>, onCambia: (String) -> Unit, modifier: Modifier) {
+    var aperto by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).background(Card2)
+            .clickable { aperto = true }, verticalAlignment = Alignment.CenterVertically) {
+            Text(valore, Modifier.weight(1f).padding(start = 12.dp), fontSize = 14.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxHeight().width(36.dp).background(Arancione), contentAlignment = Alignment.Center) {
+                Text("▾", fontSize = 18.sp, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+        DropdownMenu(aperto, { aperto = false }, Modifier.heightIn(max = 520.dp)) {
+            voci.forEach { v ->
+                DropdownMenuItem(text = { Text(v, color = if (v == valore) Arancione else Color.Unspecified) },
+                    onClick = { onCambia(v); aperto = false })
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MenuMateriale(valore: String, onCambia: (String) -> Unit, modifier: Modifier) {
     var aperto by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(aperto, { aperto = it }, modifier) {
-        OutlinedTextField(valore, {}, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-            readOnly = true, label = { Text("Materiale") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aperto) })
+        CampoCompatto(valore, {}, "Materiale", Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            readOnly = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aperto) })
         ExposedDropdownMenu(aperto, { aperto = false }) {
             MATERIALI.forEach { mat -> DropdownMenuItem(text = { Text(mat) }, onClick = { onCambia(mat); aperto = false }) }
         }
     }
+}
+
+private val COLORI_RAPIDI = listOf(
+    "Nero" to "#111111", "Bianco" to "#F5F5F5", "Grigio" to "#808080", "Argento" to "#C0C0C0",
+    "Rosso" to "#E53935", "Arancione" to "#FF6B00", "Giallo" to "#FDD835", "Oro" to "#D4AF37",
+    "Verde" to "#43A047", "Blu" to "#1E88E5", "Azzurro" to "#4FC3F7", "Viola" to "#8E24AA",
+    "Rosa" to "#F06292", "Marrone" to "#795548", "Beige" to "#D7CCC8", "Trasparente" to "#E0F7FA",
+)
+
+private fun hexValido(s: String) = Regex("^#[0-9A-Fa-f]{6}$").matches(s)
+
+private fun hsvDa(hex: String): FloatArray {
+    val out = floatArrayOf(25f, 1f, 1f)
+    runCatching { android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(hex), out) }
+    return out
+}
+
+private fun hexDa(hsv: FloatArray): String = "#%06X".format(0xFFFFFF and android.graphics.Color.HSVToColor(hsv))
+
+/** Barra della luminosita' (dal nero al colore pieno) con il cursore sopra, trascinabile. */
+@Composable
+private fun BarraLuminosita(hsv: FloatArray, onCambia: (Float) -> Unit) {
+    var larg by remember { mutableStateOf(0) }
+    val pieno = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f)))
+    fun scegli(x: Float) { if (larg > 0) onCambia((x / larg).coerceIn(0f, 1f)) }
+    Box(Modifier.fillMaxWidth().height(30.dp).onSizeChanged { larg = it.width }
+        .pointerInput(Unit) { detectTapGestures { scegli(it.x) } }
+        .pointerInput(Unit) { detectDragGestures(onDragStart = { scegli(it.x) }) { c, _ -> scegli(c.position.x) } }) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.height / 2
+            drawRoundRect(Brush.horizontalGradient(listOf(Color.Black, pieno)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+            val cx = (hsv[2] * size.width).coerceIn(r, size.width - r)
+            val centro = androidx.compose.ui.geometry.Offset(cx, r)
+            drawCircle(Color.Black, radius = r - 2.dp.toPx(), center = centro, style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
+            drawCircle(Color.White, radius = r - 2.dp.toPx(), center = centro, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        }
+    }
+}
+
+/** Riquadro con tutte le tinte (orizzontale) e la saturazione (verticale, in alto piena), come in Windows. */
+@Composable
+private fun ScalaCromatica(tinta: Float, saturazione: Float, onScelta: (Float, Float) -> Unit) {
+    val tinte = remember { (0..12).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 30f, 1f, 1f))) } }
+    var dim by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    fun scegli(o: androidx.compose.ui.geometry.Offset) {
+        if (dim.width == 0 || dim.height == 0) return
+        val x = (o.x / dim.width).coerceIn(0f, 1f); val y = (o.y / dim.height).coerceIn(0f, 1f)
+        onScelta(x * 359.9f, 1f - y)
+    }
+    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp))
+        .onSizeChanged { dim = it }
+        .pointerInput(Unit) { detectTapGestures { scegli(it) } }
+        .pointerInput(Unit) { detectDragGestures(onDragStart = { scegli(it) }) { c, _ -> scegli(c.position) } }) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Brush.horizontalGradient(tinte))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White)))
+            val cx = tinta / 360f * size.width; val cy = (1f - saturazione) * size.height
+            drawCircle(Color.Black, radius = 11.dp.toPx(), center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
+            drawCircle(Color.White, radius = 11.dp.toPx(), center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        }
+    }
+}
+
+/** Scelta del colore: colori rapidi oppure codice HEX, con l'anteprima della bobina. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DialogColore(hexIniziale: String, nomeIniziale: String, onConferma: (String, String) -> Unit, onAnnulla: () -> Unit) {
+    var hex by remember { mutableStateOf(hexIniziale.uppercase()) }
+    var nome by remember { mutableStateOf(nomeIniziale) }
+    val nomiRapidi = COLORI_RAPIDI.map { it.first }
+    // tinta/saturazione/luminosita' della scala cromatica, tenute allineate con il codice HEX
+    var hsv by remember { mutableStateOf(hsvDa(hexIniziale)) }
+    fun daHsv(n: FloatArray) { hsv = n; hex = hexDa(n) }
+    fun daHex(h: String) { hex = h; if (hexValido(h)) hsv = hsvDa(h) }
+    AlertDialog(onDismissRequest = onAnnulla,
+        title = { Text("Colore del filo") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DisegnoBobina(if (hexValido(hex)) hex else "#808080", Modifier.size(width = 56.dp, height = 68.dp))
+                    Spacer(Modifier.width(12.dp))
+                    OutlinedTextField(hex, { v ->
+                        daHex("#" + v.uppercase().filter { it in "0123456789ABCDEF" }.take(6))
+                    }, Modifier.weight(1f), singleLine = true, label = { Text("Codice HEX") },
+                        isError = !hexValido(hex),
+                        supportingText = { Text(if (hexValido(hex)) "es. #FF6B00" else "6 cifre dopo il #", fontSize = 11.sp) })
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    COLORI_RAPIDI.forEach { (n, h) ->
+                        val sel = hex.equals(h, true)
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(colore(h))
+                            .border(if (sel) 3.dp else 1.dp, if (sel) Arancione else Color.Gray, CircleShape)
+                            .clickable { daHex(h); if (nome.isBlank() || nome in nomiRapidi) nome = n })
+                    }
+                }
+                Text("Scala cromatica", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                ScalaCromatica(hsv[0], hsv[1]) { h, s -> daHsv(floatArrayOf(h, s, if (hsv[2] < 0.15f) 1f else hsv[2])) }
+                Text("Luminosità", color = TestoSecondario, fontSize = 12.sp)
+                BarraLuminosita(hsv) { daHsv(floatArrayOf(hsv[0], hsv[1], it)) }
+                Text("Tocca un colore, scegli dalla scala cromatica o scrivi il codice HEX (lo trovi sul sito del produttore).",
+                    color = TestoSecondario, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConferma(hex, nome) }, enabled = hexValido(hex)) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onAnnulla) { Text("Annulla") } })
 }
 
 // ========================================================================= Impostazioni
@@ -455,6 +783,12 @@ fun SchermataImpostazioni(vm: AppViewModel) {
     var modello by rememberSaveable { mutableStateOf(a.modelloGemini) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Impostazioni", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Arancione)
+        Text("Lingua", fontWeight = FontWeight.Bold)
+        MenuFiltro(Lingua.NOMI[Lingua.codice] ?: "English", Lingua.NOMI.values.toList(), { nome ->
+            val c = Lingua.NOMI.entries.firstOrNull { it.value == nome }?.key ?: "en"
+            Lingua.imposta(c); a.lingua = c
+        }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(4.dp))
         Text("Google Drive (stessi dati inseriti nel programma PC)", fontWeight = FontWeight.Bold)
         Campo("URL App web (…/exec)", url, { url = it })
         Campo("Codice segreto", codice, { codice = it }, password = true)

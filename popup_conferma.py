@@ -40,7 +40,7 @@ import customtkinter as ctk  # noqa: E402
 
 import database as db  # noqa: E402
 from gcode_parser import analizza_file_stampa  # noqa: E402
-from pannello_conferma import PannelloConferma, imposta_icona_finestra  # noqa: E402
+from pannello_conferma import PannelloConferma, area_schermo, imposta_icona_finestra  # noqa: E402
 
 APP_PORT = 54321
 APP_SCRIPT = os.path.join(BASE_DIR, "magazzino_app.py")
@@ -64,7 +64,7 @@ def app_attiva(messaggio: bytes = b"REFRESH") -> bool:
 
 def avvia_app(minimizzata: bool = False) -> None:
     """Avvia magazzino_app in un processo separato e indipendente da PrusaSlicer.
-    Di default la finestra si apre visibile (scheda Stampanti Live)."""
+    Di default la finestra si apre visibile (scheda Stampanti)."""
     opzioni = ["--minimized"] if minimizzata else []
     exe = sys.executable
     cartella, nome = os.path.split(exe)
@@ -141,11 +141,22 @@ class PopupConferma(ctk.CTk):
         self.title("Conferma stampa - Magazzino Filamenti")
         imposta_icona_finestra(self)
         self.resizable(False, False)
-        self.pannello = PannelloConferma(self, info, self._on_esito)
-        self.pannello.pack(fill="both", expand=True)
+        # Senza barra del titolo (niente X): si risponde con i pulsanti o con Esc (= Annulla Invio).
+        # Bordo arancione; si sposta trascinando le zone vuote del pannello.
+        self.overrideredirect(True)
+        corpo = ctk.CTkFrame(self, fg_color=COLORE_SFONDO, corner_radius=0, border_width=2,
+                             border_color="#FF6B00")
+        corpo.pack(fill="both", expand=True)
+        self.pannello = PannelloConferma(corpo, info, self._on_esito)
+        self.pannello.pack(fill="both", expand=True, padx=4, pady=4)
         self.protocol("WM_DELETE_WINDOW", self.pannello.annulla)
         self.bind("<Escape>", lambda e: self.pannello.annulla())
-        self._centra(600, 660)
+        for w in (corpo, self.pannello):
+            w.bind("<ButtonPress-1>", self._inizio_trascina)
+            w.bind("<B1-Motion>", self._trascina)
+        self.update_idletasks()
+        s = self._get_window_scaling()
+        self._centra(round(corpo.winfo_reqwidth() / s), round(corpo.winfo_reqheight() / s))
         self.attributes("-topmost", True)
         self.lift()
         self.after(150, self._porta_in_primo_piano)
@@ -163,18 +174,26 @@ class PopupConferma(ctk.CTk):
     def _on_esito(self, esito):
         if esito == "OK":
             try:
-                # Apre subito la finestra principale (scheda Live)
+                # Aggiorna il programma senza aprirne la finestra; se e' chiuso lo avvia nell'area di notifica
                 if not app_attiva(b"SHOW_LIVE"):
-                    avvia_app()
+                    avvia_app(minimizzata=True)
             except Exception:
                 log.exception("Impossibile avviare magazzino_app.py")
         self._chiudi(1 if esito == "ANNULLA" else 0)
 
     def _centra(self, w, h):
         self.update_idletasks()
-        x = (self.winfo_screenwidth() - w) // 2
-        y = (self.winfo_screenheight() - h) // 2
+        s = self._get_window_scaling()
+        sx, sy, sw, sh = area_schermo(self)
+        x = sx + (sw - round(w * s)) // 2
+        y = sy + max(0, (sh - round(h * s)) // 2)
         self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+
+    def _inizio_trascina(self, e):
+        self._dx, self._dy = e.x_root - self.winfo_x(), e.y_root - self.winfo_y()
+
+    def _trascina(self, e):
+        self.geometry(f"+{e.x_root - self._dx}+{e.y_root - self._dy}")
 
     def _porta_in_primo_piano(self):
         self.attributes("-topmost", True)
@@ -212,6 +231,12 @@ def main() -> int:
         return 1 if esito == "ANNULLA" else 0
     # 2) riserva: popup autonomo
     log.info("Finestra principale non raggiungibile: apro il popup autonomo")
+    import lingue
+    try:
+        lingue.imposta_lingua(db.get_impostazione("lingua", lingue.PREDEFINITA))
+    except Exception:
+        pass
+    lingue.installa_tkinter()
     ctk.set_appearance_mode("dark")
     app = PopupConferma(info)
     app.mainloop()

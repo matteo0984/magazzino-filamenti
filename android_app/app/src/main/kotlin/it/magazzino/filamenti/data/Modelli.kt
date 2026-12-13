@@ -5,6 +5,29 @@ import org.json.JSONObject
 
 val MATERIALI = listOf("PLA", "PETG", "ASA", "ABS", "PA12", "PC", "TPU", "ALTRO")
 
+/** Marche di filamento piu' diffuse, per il filtro (uguali a MARCHE_PRINCIPALI del PC). */
+val MARCHE_PRINCIPALI = listOf(
+    "Prusament", "Bambu Lab", "eSUN", "Polymaker", "Elegoo", "Sunlu", "Creality", "Anycubic",
+    "Eryone", "Overture", "Jayo", "Kingroon", "Geeetech", "Fiberlogy", "Extrudr", "ColorFabb",
+    "Fillamentum", "Spectrum", "Formfutura", "3DJake", "Das Filament", "Sovol", "R3D",
+).sortedBy { it.lowercase() }
+
+/** Filtri come sul PC: "Tutti i tipi"/"Altri" per il materiale, "Tutte le marche"/"Altre" per la marca. */
+fun passaFiltroMateriale(materiale: String, filtro: String): Boolean = when (filtro) {
+    "Tutti i tipi" -> true
+    "Altri" -> materiale.trim().uppercase() !in MATERIALI.filter { it != "ALTRO" }
+    else -> materiale == filtro
+}
+
+fun passaFiltroMarca(marca: String, filtro: String): Boolean {
+    val m = marca.trim().lowercase()
+    return when (filtro) {
+        "Tutte le marche" -> true
+        "Altre" -> MARCHE_PRINCIPALI.none { m.startsWith(it.lowercase()) }
+        else -> m.startsWith(filtro.lowercase())
+    }
+}
+
 /** Bobina dell'inventario pubblicato dal PC. */
 data class Bobina(
     val id: Long,
@@ -22,6 +45,13 @@ data class Bobina(
     val foto: String = "",   // nome della foto su Google Drive (vuoto = nessuna foto)
 ) {
     val descrizione get() = listOf(marca, materiale, coloreNome).filter { it.isNotBlank() }.joinToString(" ")
+
+    /** Data di essiccazione come gg/mm/aaaa (il PC la salva come aaaa-mm-gg); vuota se mai essiccata. */
+    val essiccazioneIt: String get() {
+        val p = essiccazione.trim().take(10).split("-")
+        return if (p.size == 3 && p.all { s -> s.isNotEmpty() && s.all { it.isDigit() } })
+            "%02d/%02d/%04d".format(p[2].toInt(), p[1].toInt(), p[0].toInt()) else essiccazione.trim()
+    }
 
     companion object {
         fun daJson(o: JSONObject) = Bobina(
