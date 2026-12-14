@@ -3,7 +3,16 @@ package it.magazzino.filamenti.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-val MATERIALI = listOf("PLA", "PETG", "ASA", "ABS", "PA12", "PC", "TPU", "ALTRO")
+/** Tipi di filamento del menu (uguali a MATERIALI del PC). "ALTRO" apre il campo per scriverlo a mano. */
+val MATERIALI = listOf("PLA", "PETG", "PCTG", "PET", "ABS", "ASA", "HIPS", "TPU", "PA6", "PA12", "PC", "PP",
+    "PVA", "PVB", "ALTRO")
+
+/** Il tipo dell'elenco che corrisponde a [testo] ("pa-12" -> "PA12"), oppure null. Uguale a materiale_in_elenco() del PC. */
+fun materialeInElenco(testo: String): String? {
+    val t = testo.uppercase().filter { it.isLetterOrDigit() }
+    if (t.isEmpty() || t == "ALTRO") return null
+    return MATERIALI.firstOrNull { it != "ALTRO" && it == t }
+}
 
 /** Marche di filamento piu' diffuse, per il filtro (uguali a MARCHE_PRINCIPALI del PC). */
 val MARCHE_PRINCIPALI = listOf(
@@ -126,7 +135,10 @@ data class ModuloBobina(
     val marca: String = "",
     /** true se nel menu Marca e' scelta "Altra": la marca si scrive a mano nel campo sotto. */
     val marcaAltra: Boolean = false,
+    /** Con [materialeAltro] e' il tipo scritto a mano (es. "PEEK"), altrimenti una voce di MATERIALI. */
     val materiale: String = "PLA",
+    /** true se nel menu Materiale e' scelto "ALTRO": il tipo si scrive a mano nel campo sotto. */
+    val materialeAltro: Boolean = false,
     val variante: String = "",
     val coloreNome: String = "",
     val coloreHex: String = "#FF6B00",
@@ -139,17 +151,28 @@ data class ModuloBobina(
     val note: String = "",
 )
 
-/** Converte il materiale letto da Gemini in una delle categorie del magazzino. */
-fun normalizzaMateriale(testo: String): String {
+/**
+ * Riconosce nel materiale letto da Gemini uno dei tipi dell'elenco (es. "PLA Silk" -> PLA, "PA6-CF" -> PA6).
+ * null se non e' nessuno di quelli: allora si sceglie "ALTRO" e il tipo si scrive a mano.
+ */
+fun normalizzaMateriale(testo: String): String? {
     val t = testo.uppercase()
+    fun c(r: String) = Regex(r).containsMatchIn(t)
     return when {
+        "PCTG" in t -> "PCTG"
         "PETG" in t || "PET-G" in t -> "PETG"
+        c("\\bPET\\b") -> "PET"
         "PLA" in t -> "PLA"
         "ASA" in t -> "ASA"
         "ABS" in t -> "ABS"
-        "PA12" in t || "PA-12" in t || "NYLON" in t || Regex("\\bPA\\d*\\b").containsMatchIn(t) -> "PA12"
+        "HIPS" in t -> "HIPS"
+        c("\\bPVA\\b") -> "PVA"
+        c("\\bPVB\\b") -> "PVB"
+        c("\\bPA[- ]?6\\b") || c("\\bNYLON[- ]?6\\b") -> "PA6"
+        c("\\bPA[- ]?12\\b") || c("\\bNYLON[- ]?12\\b") -> "PA12"
         "TPU" in t || "TPE" in t || "FLEX" in t -> "TPU"
-        Regex("\\bPC\\b").containsMatchIn(t) || "POLYCARBONATE" in t || "POLICARBONATO" in t -> "PC"
-        else -> "ALTRO"
+        c("\\bPC\\b") || "POLYCARBONATE" in t || "POLICARBONATO" in t -> "PC"
+        c("\\bPP\\b") || "POLYPROPYLENE" in t || "POLIPROPILENE" in t -> "PP"
+        else -> null
     }
 }

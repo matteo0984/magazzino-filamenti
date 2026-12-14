@@ -470,8 +470,9 @@ class ClientMoonraker:
 # Stati finali di un lavoro nello storico Moonraker
 MR_STATI_FINALI = {"completed", "cancelled", "error", "klippy_shutdown", "klippy_disconnect",
                    "interrupted", "server_exit"}
-DENSITA_G_CM3 = {"PLA": 1.24, "PETG": 1.27, "ASA": 1.07, "ABS": 1.04, "PA12": 1.01, "PC": 1.20,
-                 "TPU": 1.21}
+DENSITA_G_CM3 = {"PLA": 1.24, "PETG": 1.27, "PCTG": 1.23, "PET": 1.38, "ASA": 1.07, "ABS": 1.04,
+                 "HIPS": 1.04, "PA6": 1.14, "PA12": 1.01, "PC": 1.20, "TPU": 1.21, "PP": 0.90,
+                 "PVA": 1.23, "PVB": 1.08}
 
 
 def grammi_da_storico_moonraker(lavoro: dict, materiale: str = "") -> tuple:
@@ -1015,10 +1016,14 @@ class DialogNuovaBobina(ctk.CTkToplevel):
                      height=16, anchor="w").pack(fill="x")
         self.var_mat = ctk.StringVar(value="PLA")
         ctk.CTkOptionMenu(fm, values=db.MATERIALI, variable=self.var_mat, height=30, fg_color=COLORE_CARD,
-                          button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER).pack(fill="x")
+                          button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER,
+                          command=lambda _v: self._materiale_cambiato()).pack(fill="x")
 
-        self.fr_marca_altra = campo(3, 0, "Marca non in elenco (scrivila a mano)", "marca_altra", span=2)
+        # campi a mano, sotto i due menu: compaiono solo scegliendo "Altra" marca / tipo "ALTRO"
+        self.fr_marca_altra = campo(3, 0, "Marca non in elenco (scrivila a mano)", "marca_altra")
         self.fr_marca_altra.grid_remove()
+        self.fr_mat_altro = campo(3, 1, "Tipo non in elenco (scrivilo a mano)", "mat_altro")
+        self.fr_mat_altro.grid_remove()
 
         campo(4, 0, "Variante (Silk, CF, Matte...)", "variante", span=2)
 
@@ -1092,6 +1097,21 @@ class DialogNuovaBobina(ctk.CTkToplevel):
             self.fr_marca_altra.grid_remove()
         self._adatta()
 
+    def _materiale_cambiato(self):
+        """Il campo per scrivere il tipo a mano compare solo scegliendo "ALTRO"."""
+        if self.var_mat.get() == "ALTRO":
+            self.fr_mat_altro.grid()
+            self.after(10, self.campi["mat_altro"].focus_set)
+        else:
+            self.fr_mat_altro.grid_remove()
+        self._adatta()
+
+    def _materiale(self) -> str:
+        if self.var_mat.get() == "ALTRO":
+            # "pa-12" scritto a mano diventa "PA12"; un tipo non in elenco resta com'e'
+            return db.normalizza_materiale_salvato(self.campi["mat_altro"].get())
+        return self.var_mat.get()
+
     def _marca(self) -> str:
         v = self.var_marca.get()
         if v == self.ALTRA_MARCA:
@@ -1140,7 +1160,7 @@ class DialogNuovaBobina(ctk.CTkToplevel):
                                            self.campi["variante"].get().strip()) if p)
         try:
             db.aggiungi_bobina(
-                numero, self._marca()[:40], self.var_mat.get(), nome_colore[:40],
+                numero, self._marca()[:40], self._materiale(), nome_colore[:40],
                 self.colore_hex, netto, tara, residuo, costo, "",
                 note=self.txt_note.get("1.0", "end").strip()[:2000],
             )

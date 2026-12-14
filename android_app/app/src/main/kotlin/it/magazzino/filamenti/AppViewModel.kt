@@ -17,6 +17,7 @@ import it.magazzino.filamenti.data.Inventario
 import it.magazzino.filamenti.data.MATERIALI
 import it.magazzino.filamenti.data.ModuloBobina
 import it.magazzino.filamenti.data.marcaInElenco
+import it.magazzino.filamenti.data.materialeInElenco
 import it.magazzino.filamenti.data.normalizzaMateriale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,10 +165,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applicaGemini(d: JSONObject) {
         val m = _stato.value.modulo
+        // il tipo letto va prima cercato nel menu; se non c'e' si sceglie "ALTRO" e si scrive sotto (es. "PEEK")
         val matEsatto = testo(d, "materiale_esatto")
-        var materiale = testo(d, "materiale").uppercase()
-        if (materiale !in MATERIALI) materiale = normalizzaMateriale("$materiale $matEsatto")
-        val variante = if (matEsatto.isNotBlank() && !matEsatto.equals(materiale, true)) matEsatto else ""
+        val matLetto = testo(d, "materiale").let { if (it.equals("ALTRO", true)) "" else it }
+        val matNoto = materialeInElenco(matLetto) ?: normalizzaMateriale("$matLetto $matEsatto")
+        val matScritto = matLetto.ifBlank { matEsatto }
+        val (materiale, materialeAltro) = when {
+            matNoto != null -> matNoto to false
+            matScritto.isNotBlank() -> matScritto.take(20) to true
+            else -> m.materiale to m.materialeAltro
+        }
+        val variante = if (matNoto != null && matEsatto.isNotBlank() && !matEsatto.equals(matNoto, true)) matEsatto else ""
         val hex = testo(d, "colore_hex").let { if (Regex("^#[0-9A-Fa-f]{6}$").matches(it)) it.uppercase() else m.coloreHex }
         val affidabile = d.optBoolean("affidabile", true)
         // la marca letta va prima cercata tra quelle del menu; se non c'e' si sceglie "Altra" e si scrive sotto
@@ -184,6 +192,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     },
                     marcaAltra = if (marcaLetta.isBlank()) m.marcaAltra else marcaNota == null,
                     materiale = materiale,
+                    materialeAltro = materialeAltro,
                     variante = variante,
                     coloreNome = testo(d, "colore_nome").ifBlank { m.coloreNome },
                     coloreHex = hex,
@@ -239,7 +248,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun invia() {
         val m0 = _stato.value.modulo
         // con "Altra" vale cio' che e' scritto a mano ("esun" scritto a mano diventa comunque "eSUN")
-        val m = m0.copy(marca = m0.marca.trim().let { marcaInElenco(it) ?: it }.take(40))
+        val m = m0.copy(
+            marca = m0.marca.trim().let { marcaInElenco(it) ?: it }.take(40),
+            // "pa-12" scritto a mano diventa "PA12"; un tipo non in elenco resta com'e'
+            materiale = if (!m0.materialeAltro) m0.materiale
+            else m0.materiale.trim().take(20).let { t ->
+                if (t.isBlank() || t.equals("ALTRO", true)) "ALTRO" else materialeInElenco(t) ?: t
+            },
+        )
         val num = m.numero.toIntOrNull()
         if (num == null || num < 1) { _stato.update { it.copy(messaggio = "Numero bobina non valido") }; return }
         if (m.marca.isBlank() && m.coloreNome.isBlank()) {

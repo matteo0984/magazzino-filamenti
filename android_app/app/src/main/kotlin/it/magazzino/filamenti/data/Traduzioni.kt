@@ -52,6 +52,7 @@ val TRADUZIONI: Map<String, Array<String>> = hashMapOf(
     "Altri" to arrayOf("Other", "Otros", "Autres", "Andere"),
     "Altre" to arrayOf("Other", "Otras", "Autres", "Andere"),
     "Altra" to arrayOf("Other", "Otra", "Autre", "Andere"),
+    "Tipo non in elenco (scrivilo a mano)" to arrayOf("Type not in the list (type it)", "Tipo no incluido (escríbelo)", "Type hors liste (saisissez-le)", "Typ nicht in der Liste (eintippen)"),
     "Scegli la marca" to arrayOf("Choose the brand", "Elige la marca", "Choisissez la marque", "Marke wählen"),
     "Marca non in elenco (scrivila a mano)" to arrayOf("Brand not in the list (type it)", "Marca no incluida (escríbela)", "Marque hors liste (saisissez-la)", "Marke nicht in der Liste (eintippen)"),
     "ALTRO" to arrayOf("OTHER", "OTRO", "AUTRE", "ANDERE"),

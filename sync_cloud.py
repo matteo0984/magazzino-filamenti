@@ -98,9 +98,8 @@ def dati_bobina_da_telefono(b: dict, id_telefono: str = "") -> dict:
     lordo = _num(b.get("peso_lordo_g"), 0.0)
     if lordo > 0:
         residuo = max(0.0, lordo - tara)
-    materiale = str(b.get("materiale") or "").strip().upper()
-    if materiale not in db.MATERIALI:
-        materiale = "ALTRO"
+    # un tipo non in elenco scritto a mano sul telefono (es. "PEEK") resta com'e'
+    materiale = db.normalizza_materiale_salvato(str(b.get("materiale") or ""))
     colore_hex = str(b.get("colore_hex") or "#FF6B00").strip()
     if not (len(colore_hex) == 7 and colore_hex.startswith("#")):
         colore_hex = "#FF6B00"

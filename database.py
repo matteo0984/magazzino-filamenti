@@ -25,7 +25,10 @@ else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "magazzino_filamenti.db")
 
-MATERIALI = ["PLA", "PETG", "ASA", "ABS", "PA12", "PC", "TPU", "ALTRO"]
+# Tipi di filamento del menu (uguali a MATERIALI dell'app Android). "ALTRO" apre il campo per
+# scrivere a mano un tipo non in elenco, che viene salvato cosi' com'e' (es. "PEEK").
+MATERIALI = ["PLA", "PETG", "PCTG", "PET", "ABS", "ASA", "HIPS", "TPU", "PA6", "PA12", "PC", "PP",
+             "PVA", "PVB", "ALTRO"]
 
 # Marche di filamento piu' diffuse, per il filtro del magazzino (si aggiungono quelle gia' presenti)
 MARCHE_PRINCIPALI = [
@@ -303,8 +306,7 @@ def aggiungi_bobina(
     numero_bobina = int(numero_bobina)
     if numero_bobina < 1:
         raise ValueError("Il numero bobina deve essere >= 1")
-    if materiale not in MATERIALI:
-        materiale = "ALTRO"
+    materiale = normalizza_materiale_salvato(materiale)
     if peso_residuo_g is None:
         peso_residuo_g = peso_netto_iniziale_g
     try:
@@ -382,6 +384,27 @@ def marca_in_elenco(testo: str) -> str | None:
         if t == norm(m) or t.startswith(norm(m)):
             return m
     return None
+
+
+def materiale_in_elenco(testo: str) -> str | None:
+    """Il tipo dell'elenco che corrisponde a "testo" (senza badare a maiuscole, spazi e trattini:
+    "pa-12" -> "PA12"), oppure None se non e' tra quelli selezionabili."""
+    t = "".join(c for c in (testo or "").upper() if c.isalnum())
+    if not t or t == "ALTRO":
+        return None
+    for m in MATERIALI:
+        if m != "ALTRO" and t == m:
+            return m
+    return None
+
+
+def normalizza_materiale_salvato(testo: str) -> str:
+    """Materiale da salvare: quello dell'elenco se corrisponde, altrimenti il tipo scritto a mano
+    (max 20 caratteri), oppure "ALTRO" se manca."""
+    t = (testo or "").strip()[:20]
+    if not t or t.upper() == "ALTRO":
+        return "ALTRO"
+    return materiale_in_elenco(t) or t
 
 
 def get_marche_filtro() -> list:

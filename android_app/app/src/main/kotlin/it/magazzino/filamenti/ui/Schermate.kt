@@ -624,8 +624,11 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MenuMarca(m, { vm.modifica(it) }, Modifier.weight(1.3f))
-            MenuMateriale(m.materiale, { vm.modifica(m.copy(materiale = it)) }, Modifier.weight(1f))
+            MenuMateriale(m, { vm.modifica(it) }, Modifier.weight(1f))
         }
+        // il campo per scrivere il tipo a mano c'e' solo scegliendo "ALTRO" nel menu
+        if (m.materialeAltro)
+            Campo("Tipo non in elenco (scrivilo a mano)", m.materiale, { vm.modifica(m.copy(materiale = it.take(20))) })
         // il campo per scrivere la marca a mano c'e' solo scegliendo "Altra" nel menu
         if (m.marcaAltra)
             Campo("Marca non in elenco (scrivila a mano)", m.marca, { vm.modifica(m.copy(marca = it.take(40))) })
@@ -750,13 +753,24 @@ private fun MenuMarca(m: ModuloBobina, onCambia: (ModuloBobina) -> Unit, modifie
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MenuMateriale(valore: String, onCambia: (String) -> Unit, modifier: Modifier) {
+private fun MenuMateriale(m: ModuloBobina, onCambia: (ModuloBobina) -> Unit, modifier: Modifier) {
     var aperto by remember { mutableStateOf(false) }
+    val mostrato = if (m.materialeAltro) Lingua.t("ALTRO") else m.materiale
     ExposedDropdownMenuBox(aperto, { aperto = it }, modifier) {
-        CampoCompatto(valore, {}, "Materiale", Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+        CampoCompatto(mostrato, {}, "Materiale", Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
             readOnly = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aperto) })
-        ExposedDropdownMenu(aperto, { aperto = false }) {
-            MATERIALI.forEach { mat -> DropdownMenuItem(text = { Text(mat) }, onClick = { onCambia(mat); aperto = false }) }
+        ExposedDropdownMenu(aperto, { aperto = false }, Modifier.heightIn(max = 420.dp)) {
+            MATERIALI.forEach { mat ->
+                val scelto = if (mat == "ALTRO") m.materialeAltro else !m.materialeAltro && mat == m.materiale
+                DropdownMenuItem(text = { Text(mat, color = if (scelto) Arancione else Color.Unspecified) }, onClick = {
+                    when {
+                        mat != "ALTRO" -> onCambia(m.copy(materiale = mat, materialeAltro = false))
+                        // passando ad "ALTRO" il campo a mano parte vuoto
+                        !m.materialeAltro -> onCambia(m.copy(materiale = "", materialeAltro = true))
+                    }
+                    aperto = false
+                })
+            }
         }
     }
 }

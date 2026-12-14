@@ -70,7 +70,8 @@ class ClientGemini(private val chiave: String, private val modello: String) {
             Estrai i dati e rispondi SOLO con un oggetto JSON con queste chiavi:
             "marca": se è una di queste scrivila ESATTAMENTE così: ${MARCHE_PRINCIPALI.joinToString(", ")};
               altrimenti scrivi il nome della marca come appare sull'etichetta,
-            "materiale" (una tra: PLA, PETG, ASA, ABS, PA12, PC, TPU, ALTRO),
+            "materiale": se è uno di questi scrivilo ESATTAMENTE così: ${MATERIALI.filter { it != "ALTRO" }.joinToString(", ")};
+              altrimenti scrivi il tipo come appare sull'etichetta (es. "PEEK", "PA66"),
             "materiale_esatto" (come scritto sull'etichetta, es. "PLA+", "PETG-CF", "PLA Silk"),
             "colore_nome" (nome del colore in italiano, es. "Arancione", "Grigio Galaxy"),
             "colore_hex" (colore stimato in formato #RRGGBB),

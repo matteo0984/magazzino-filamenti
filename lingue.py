@@ -73,6 +73,8 @@ TRADUZIONI: dict[str, tuple[str, str, str, str]] = {
     "Altri": ("Other", "Otros", "Autres", "Andere"),
     "Altre": ("Other", "Otras", "Autres", "Andere"),
     "Altra": ("Other", "Otra", "Autre", "Andere"),
+    "Tipo non in elenco (scrivilo a mano)": ("Type not in the list (type it)", "Tipo no incluido (escríbelo)",
+                                              "Type hors liste (saisissez-le)", "Typ nicht in der Liste (eintippen)"),
     "Scegli la marca": ("Choose the brand", "Elige la marca", "Choisissez la marque", "Marke wählen"),
     "Marca non in elenco (scrivila a mano)": ("Brand not in the list (type it)", "Marca no incluida (escríbela)",
                                                "Marque hors liste (saisissez-la)", "Marke nicht in der Liste (eintippen)"),

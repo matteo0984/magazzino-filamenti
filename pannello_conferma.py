@@ -141,7 +141,10 @@ class DialogSceltaBobina(ctk.CTkToplevel):
         self.title("Scegli la bobina")
         imposta_icona_finestra(self)
         self.resizable(False, True)
-        materiali = ["Tutti"] + db.MATERIALI
+        # solo i tipi delle bobine presenti (con tutti quelli dell'elenco i pulsanti non ci starebbero)
+        presenti = {b.get("materiale") for b in bobine if b.get("materiale")}
+        materiali = ["Tutti"] + [m for m in db.MATERIALI if m in presenti] + \
+            sorted(presenti - set(db.MATERIALI), key=str.lower)
         if materiale not in materiali or not any(b.get("materiale") == materiale for b in bobine):
             materiale = "Tutti"
 
