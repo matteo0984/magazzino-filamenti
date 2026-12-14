@@ -957,18 +957,22 @@ def server_loop(srv: socket.socket, coda: "queue.Queue"):
 class DialogNuovaBobina(ctk.CTkToplevel):
     """Stessi campi del modulo "Nuova bobina" dell'app Android."""
 
+    LARGHEZZA = 620
+    SCEGLI_MARCA = "Scegli la marca"
+    ALTRA_MARCA = "Altra"
+
     def __init__(self, master, on_salvata):
         super().__init__(master, fg_color=COLORE_SFONDO)
         self.on_salvata = on_salvata
         self.title("Nuova Bobina")
         imposta_icona_finestra(self)
-        self.geometry("540x640")
-        self.resizable(False, True)
+        self.resizable(False, False)
         self.transient(master)
         self.after(100, self._modale)
         self.colore_hex = "#FF6B00"
 
-        cont = scorrimento_automatico(ctk.CTkScrollableFrame(self, fg_color=COLORE_SFONDO))
+        # niente barra di scorrimento: la finestra prende l'altezza di tutti i campi (vedi _adatta)
+        cont = ctk.CTkFrame(self, fg_color=COLORE_SFONDO, width=self.LARGHEZZA)
         cont.pack(fill="both", expand=True, padx=12, pady=(12, 6))
         cont.grid_columnconfigure((0, 1), weight=1, uniform="col")
         self.campi = {}
@@ -995,7 +999,16 @@ class DialogNuovaBobina(ctk.CTkToplevel):
                      justify="left", anchor="w", wraplength=240, text_color=COLORE_TESTO_SEC,
                      font=ctk.CTkFont(size=12)).grid(row=1, column=1, sticky="w", padx=4)
 
-        campo(2, 0, "Marca", "marca")
+        # Marca: le stesse marche del filtro del magazzino + "Altra" (che apre il campo da scrivere a mano)
+        fma = ctk.CTkFrame(cont, fg_color="transparent")
+        fma.grid(row=2, column=0, sticky="ew", padx=4, pady=3)
+        ctk.CTkLabel(fma, text="Marca", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
+                     height=16, anchor="w").pack(fill="x")
+        self.var_marca = ctk.StringVar(value=self.SCEGLI_MARCA)
+        ctk.CTkOptionMenu(fma, values=db.get_marche_selezionabili() + [self.ALTRA_MARCA],
+                          variable=self.var_marca, height=30, dynamic_resizing=False, fg_color=COLORE_CARD,
+                          button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER,
+                          command=lambda _v: self._marca_cambiata()).pack(fill="x")
         fm = ctk.CTkFrame(cont, fg_color="transparent")
         fm.grid(row=2, column=1, sticky="ew", padx=4, pady=3)
         ctk.CTkLabel(fm, text="Materiale", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
@@ -1004,10 +1017,13 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         ctk.CTkOptionMenu(fm, values=db.MATERIALI, variable=self.var_mat, height=30, fg_color=COLORE_CARD,
                           button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER).pack(fill="x")
 
-        campo(3, 0, "Variante (Silk, CF, Matte...)", "variante", span=2)
+        self.fr_marca_altra = campo(3, 0, "Marca non in elenco (scrivila a mano)", "marca_altra", span=2)
+        self.fr_marca_altra.grid_remove()
+
+        campo(4, 0, "Variante (Silk, CF, Matte...)", "variante", span=2)
 
         fc = ctk.CTkFrame(cont, fg_color="transparent")
-        fc.grid(row=4, column=0, columnspan=2, sticky="ew", padx=4, pady=3)
+        fc.grid(row=5, column=0, columnspan=2, sticky="ew", padx=4, pady=3)
         fc.grid_columnconfigure(0, weight=1)
         fn = ctk.CTkFrame(fc, fg_color="transparent")
         fn.grid(row=0, column=0, sticky="ew")
@@ -1021,16 +1037,16 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         self.btn_colore.grid(row=0, column=1, padx=(8, 0))
         self._aggiorna_bobina()
 
-        campo(5, 0, "Peso netto (g)", "netto", "1000")
-        campo(5, 1, "Tara bobina (g)", "tara", "200")
-        campo(6, 0, "Peso lordo attuale (g)", "lordo")
-        campo(6, 1, "Costo (€)", "costo")
+        campo(6, 0, "Peso netto (g)", "netto", "1000")
+        campo(6, 1, "Tara bobina (g)", "tara", "200")
+        campo(7, 0, "Peso lordo attuale (g)", "lordo")
+        campo(7, 1, "Costo (€)", "costo")
         ctk.CTkLabel(cont, text="Peso lordo: lascialo vuoto se la bobina è nuova (residuo = peso netto). "
-                                "Se è già usata, pesala sulla bilancia.", wraplength=480, justify="left",
+                                "Se è già usata, pesala sulla bilancia.", wraplength=self.LARGHEZZA - 40, justify="left",
                      anchor="w", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12)).grid(
-            row=7, column=0, columnspan=2, sticky="w", padx=4, pady=(2, 4))
+            row=8, column=0, columnspan=2, sticky="w", padx=4, pady=(2, 4))
         fnote = ctk.CTkFrame(cont, fg_color="transparent")
-        fnote.grid(row=8, column=0, columnspan=2, sticky="ew", padx=4, pady=3)
+        fnote.grid(row=9, column=0, columnspan=2, sticky="ew", padx=4, pady=3)
         ctk.CTkLabel(fnote, text="Note (facoltative)", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
                      height=16, anchor="w").pack(fill="x")
         self.txt_note = ctk.CTkTextbox(fnote, height=60, fg_color=COLORE_CARD, border_width=2,
@@ -1043,6 +1059,45 @@ class DialogNuovaBobina(ctk.CTkToplevel):
                       font=ctk.CTkFont(weight="bold"), command=self._salva).pack(side="right")
         ctk.CTkButton(bar, text="Annulla", fg_color="#3A3A3A", hover_color="#4A4A4A",
                       command=self.destroy).pack(side="right", padx=8)
+        self._adatta()
+
+    def _adatta(self):
+        """Dimensiona la finestra sul contenuto, cosi' non serve la barra di scorrimento."""
+        self.update_idletasks()
+        try:
+            scala = self._get_window_scaling()
+        except Exception:
+            scala = 1.0
+        alt = self.winfo_reqheight() / scala
+        # area utile dello schermo (senza barra delle applicazioni): winfo_screenheight() con lo
+        # schermo scalato al 200% puo' restituire meta' dell'altezza reale
+        try:
+            import ctypes
+            import ctypes.wintypes
+            rc = ctypes.wintypes.RECT()
+            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rc), 0)  # SPI_GETWORKAREA
+            schermo = rc.bottom - rc.top
+        except Exception:
+            schermo = 0
+        schermo = schermo or self.winfo_vrootheight() or self.winfo_screenheight()
+        alt_max = schermo / scala - 60
+        self.geometry(f"{self.LARGHEZZA + 24}x{int(min(alt, alt_max))}")
+
+    def _marca_cambiata(self):
+        """Il campo per scrivere la marca a mano compare solo scegliendo "Altra"."""
+        if self.var_marca.get() == self.ALTRA_MARCA:
+            self.fr_marca_altra.grid()
+            self.after(10, self.campi["marca_altra"].focus_set)
+        else:
+            self.fr_marca_altra.grid_remove()
+        self._adatta()
+
+    def _marca(self) -> str:
+        v = self.var_marca.get()
+        if v == self.ALTRA_MARCA:
+            scritta = self.campi["marca_altra"].get().strip()
+            return db.marca_in_elenco(scritta) or scritta  # "esun" scritto a mano diventa "eSUN"
+        return "" if v == self.SCEGLI_MARCA else v
 
     def _modale(self):
         try:
@@ -1085,7 +1140,7 @@ class DialogNuovaBobina(ctk.CTkToplevel):
                                            self.campi["variante"].get().strip()) if p)
         try:
             db.aggiungi_bobina(
-                numero, self.campi["marca"].get().strip(), self.var_mat.get(), nome_colore[:40],
+                numero, self._marca()[:40], self.var_mat.get(), nome_colore[:40],
                 self.colore_hex, netto, tara, residuo, costo, "",
                 note=self.txt_note.get("1.0", "end").strip()[:2000],
             )

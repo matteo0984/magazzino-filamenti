@@ -56,6 +56,8 @@ import androidx.compose.material3.DropdownMenuItem
 import it.magazzino.filamenti.data.passaFiltroMarca
 import it.magazzino.filamenti.data.passaFiltroMateriale
 import it.magazzino.filamenti.data.MARCHE_PRINCIPALI
+import it.magazzino.filamenti.data.ALTRA_MARCA
+import it.magazzino.filamenti.data.marcaInElenco
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -621,9 +623,12 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
             Text("Primo libero: #%02d\nscrivilo sulla flangia".format(libero), color = TestoSecondario, fontSize = 12.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Campo("Marca", m.marca, { vm.modifica(m.copy(marca = it)) }, Modifier.weight(1.3f))
+            MenuMarca(m, { vm.modifica(it) }, Modifier.weight(1.3f))
             MenuMateriale(m.materiale, { vm.modifica(m.copy(materiale = it)) }, Modifier.weight(1f))
         }
+        // il campo per scrivere la marca a mano c'e' solo scegliendo "Altra" nel menu
+        if (m.marcaAltra)
+            Campo("Marca non in elenco (scrivila a mano)", m.marca, { vm.modifica(m.copy(marca = it.take(40))) })
         Campo("Variante (Silk, CF, Matte...)", m.variante, { vm.modifica(m.copy(variante = it)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Campo("Colore", m.coloreNome, { vm.modifica(m.copy(coloreNome = it)) }, Modifier.weight(1f))
@@ -711,6 +716,34 @@ private fun MenuFiltro(valore: String, voci: List<String>, onCambia: (String) ->
                 DropdownMenuItem(text = { Text(v, color = if (v == valore) Arancione else Color.Unspecified) },
                     onClick = { onCambia(v); aperto = false })
             }
+        }
+    }
+}
+
+/** Menu Marca della nuova bobina: le stesse marche del filtro del magazzino + "Altra". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MenuMarca(m: ModuloBobina, onCambia: (ModuloBobina) -> Unit, modifier: Modifier) {
+    var aperto by remember { mutableStateOf(false) }
+    val mostrato = when {
+        m.marcaAltra -> Lingua.t(ALTRA_MARCA)
+        m.marca.isBlank() -> ""
+        else -> marcaInElenco(m.marca) ?: m.marca
+    }
+    ExposedDropdownMenuBox(aperto, { aperto = it }, modifier) {
+        CampoCompatto(mostrato, {}, "Marca", Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            readOnly = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aperto) })
+        ExposedDropdownMenu(aperto, { aperto = false }, Modifier.heightIn(max = 420.dp)) {
+            MARCHE_PRINCIPALI.forEach { marca ->
+                DropdownMenuItem(text = { Text(marca, color = if (!m.marcaAltra && marca == mostrato) Arancione else Color.Unspecified) },
+                    onClick = { onCambia(m.copy(marca = marca, marcaAltra = false)); aperto = false })
+            }
+            DropdownMenuItem(text = { Text(ALTRA_MARCA, color = if (m.marcaAltra) Arancione else Color.Unspecified) },
+                onClick = {
+                    // passando ad "Altra" il campo a mano parte vuoto (non con la marca dell'elenco scelta prima)
+                    if (!m.marcaAltra) onCambia(m.copy(marca = "", marcaAltra = true))
+                    aperto = false
+                })
         }
     }
 }

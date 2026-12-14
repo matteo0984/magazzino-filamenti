@@ -12,6 +12,21 @@ val MARCHE_PRINCIPALI = listOf(
     "Fillamentum", "Spectrum", "Formfutura", "3DJake", "Das Filament", "Sovol", "R3D",
 ).sortedBy { it.lowercase() }
 
+/** Voce del menu Marca che apre il campo per scrivere a mano una marca non in elenco. */
+const val ALTRA_MARCA = "Altra"
+
+/**
+ * La marca dell'elenco che corrisponde a [testo] (senza badare a maiuscole, spazi e trattini:
+ * "ESun" -> "eSUN", "BambuLab" -> "Bambu Lab"), oppure null se non e' tra quelle selezionabili.
+ * Uguale a marca_in_elenco() del PC.
+ */
+fun marcaInElenco(testo: String): String? {
+    fun norm(x: String) = x.lowercase().filter { it.isLetterOrDigit() }
+    val t = norm(testo)
+    if (t.isEmpty()) return null
+    return MARCHE_PRINCIPALI.firstOrNull { t == norm(it) || t.startsWith(norm(it)) }
+}
+
 /** Filtri come sul PC: "Tutti i tipi"/"Altri" per il materiale, "Tutte le marche"/"Altre" per la marca. */
 fun passaFiltroMateriale(materiale: String, filtro: String): Boolean = when (filtro) {
     "Tutti i tipi" -> true
@@ -109,6 +124,8 @@ data class BobinaInviata(
 data class ModuloBobina(
     val numero: String = "",
     val marca: String = "",
+    /** true se nel menu Marca e' scelta "Altra": la marca si scrive a mano nel campo sotto. */
+    val marcaAltra: Boolean = false,
     val materiale: String = "PLA",
     val variante: String = "",
     val coloreNome: String = "",

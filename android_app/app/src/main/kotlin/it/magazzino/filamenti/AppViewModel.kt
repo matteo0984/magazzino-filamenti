@@ -16,6 +16,7 @@ import it.magazzino.filamenti.data.ClientGemini
 import it.magazzino.filamenti.data.Inventario
 import it.magazzino.filamenti.data.MATERIALI
 import it.magazzino.filamenti.data.ModuloBobina
+import it.magazzino.filamenti.data.marcaInElenco
 import it.magazzino.filamenti.data.normalizzaMateriale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -169,11 +170,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val variante = if (matEsatto.isNotBlank() && !matEsatto.equals(materiale, true)) matEsatto else ""
         val hex = testo(d, "colore_hex").let { if (Regex("^#[0-9A-Fa-f]{6}$").matches(it)) it.uppercase() else m.coloreHex }
         val affidabile = d.optBoolean("affidabile", true)
+        // la marca letta va prima cercata tra quelle del menu; se non c'e' si sceglie "Altra" e si scrive sotto
+        val marcaLetta = testo(d, "marca")
+        val marcaNota = marcaInElenco(marcaLetta)
         _stato.update {
             it.copy(
                 inAnalisi = false,
                 modulo = m.copy(
-                    marca = testo(d, "marca").ifBlank { m.marca },
+                    marca = when {
+                        marcaLetta.isBlank() -> m.marca
+                        marcaNota != null -> marcaNota
+                        else -> marcaLetta.take(40)
+                    },
+                    marcaAltra = if (marcaLetta.isBlank()) m.marcaAltra else marcaNota == null,
                     materiale = materiale,
                     variante = variante,
                     coloreNome = testo(d, "colore_nome").ifBlank { m.coloreNome },
@@ -228,7 +237,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun invia() {
-        val m = _stato.value.modulo
+        val m0 = _stato.value.modulo
+        // con "Altra" vale cio' che e' scritto a mano ("esun" scritto a mano diventa comunque "eSUN")
+        val m = m0.copy(marca = m0.marca.trim().let { marcaInElenco(it) ?: it }.take(40))
         val num = m.numero.toIntOrNull()
         if (num == null || num < 1) { _stato.update { it.copy(messaggio = "Numero bobina non valido") }; return }
         if (m.marca.isBlank() && m.coloreNome.isBlank()) {

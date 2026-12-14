@@ -365,6 +365,25 @@ def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None,
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
 
+def get_marche_selezionabili() -> list:
+    """Voci del menu Marca della nuova bobina: le stesse marche del filtro, in ordine alfabetico."""
+    return sorted(MARCHE_PRINCIPALI, key=str.lower)
+
+
+def marca_in_elenco(testo: str) -> str | None:
+    """La marca dell'elenco che corrisponde a "testo" (senza badare a maiuscole, spazi e trattini:
+    "ESun" -> "eSUN", "BambuLab" -> "Bambu Lab"), oppure None se non e' tra quelle selezionabili."""
+    def norm(x):
+        return "".join(c for c in (x or "").lower() if c.isalnum())
+    t = norm(testo)
+    if not t:
+        return None
+    for m in MARCHE_PRINCIPALI:
+        if t == norm(m) or t.startswith(norm(m)):
+            return m
+    return None
+
+
 def get_marche_filtro() -> list:
     """Voci del filtro marca: le marche principali in ordine alfabetico e, in fondo, "Altre"
     (le bobine di marche non in elenco)."""
