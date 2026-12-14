@@ -27,13 +27,16 @@ object Elenchi {
 
     fun imposta(inv: Inventario?) {
         marche = inv?.marche?.takeIf { it.isNotEmpty() } ?: MARCHE_PREDEFINITE
-        materiali = inv?.materiali?.takeIf { it.isNotEmpty() } ?: MATERIALI_PREDEFINITI
+        // tipi sempre in maiuscolo, come sul PC
+        materiali = inv?.materiali?.map { it.uppercase() }?.distinct()?.takeIf { it.isNotEmpty() } ?: MATERIALI_PREDEFINITI
     }
 
     /** Lunghezza massima di una voce, come sul PC. */
     fun lunghezzaMax(elenco: String) = if (elenco == "marche") 40 else 20
 
+    /** Voce pronta da salvare: spazi in piu' tolti, lunghezza massima, tipi in maiuscolo ("peek" -> "PEEK"). */
     fun pulisci(elenco: String, voce: String) = voce.trim().split(Regex("\\s+")).joinToString(" ").take(lunghezzaMax(elenco))
+        .let { if (elenco == "materiali") it.uppercase() else it }
 
     /** Motivo per cui [voce] non si puo' aggiungere (come aggiungi_voce_elenco() del PC), oppure null. */
     fun erroreNuovaVoce(elenco: String, voce: String): String? {
@@ -86,7 +89,7 @@ fun marcaInElenco(testo: String): String? {
 fun passaFiltroMateriale(materiale: String, filtro: String): Boolean = when (filtro) {
     "Tutti i tipi" -> true
     "Altri" -> materiale.trim().uppercase() !in Elenchi.materiali.map { it.uppercase() }
-    else -> materiale == filtro
+    else -> materiale.trim().equals(filtro, ignoreCase = true)
 }
 
 fun passaFiltroMarca(marca: String, filtro: String): Boolean {

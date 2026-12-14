@@ -629,7 +629,7 @@ fun SchermataNuovaBobina(vm: AppViewModel) {
         }
         // il campo per scrivere il tipo a mano c'e' solo scegliendo "ALTRO" nel menu
         if (m.materialeAltro)
-            Campo("Tipo non in elenco (scrivilo a mano)", m.materiale, { vm.modifica(m.copy(materiale = it.take(20))) })
+            Campo("Tipo non in elenco (scrivilo a mano)", m.materiale, { vm.modifica(m.copy(materiale = it.take(20).uppercase())) })
         // il campo per scrivere la marca a mano c'e' solo scegliendo "Altra" nel menu
         if (m.marcaAltra)
             Campo("Marca non in elenco (scrivila a mano)", m.marca, { vm.modifica(m.copy(marca = it.take(40))) })
@@ -966,7 +966,7 @@ private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit)
                 Text("Voci dei menu di Nuova bobina e dei filtri del magazzino. Le modifiche arrivano anche al PC.",
                     color = TestoSecondario, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)); esito = null },
+                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)).let { t -> if (marche) t else t.uppercase() }; esito = null },
                         if (elenco == "marche") "Nuova marca" else "Nuovo tipo (es. PEEK)", Modifier.weight(1f))
                     Button(onClick = { aggiungi() }, colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Aggiungi") }
                 }

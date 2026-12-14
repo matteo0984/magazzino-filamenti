@@ -175,7 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val matScritto = matLetto.ifBlank { matEsatto }
         val (materiale, materialeAltro) = when {
             matNoto != null -> matNoto to false
-            matScritto.isNotBlank() -> matScritto.take(20) to true
+            matScritto.isNotBlank() -> matScritto.take(20).uppercase() to true
             else -> m.materiale to m.materialeAltro
         }
         val variante = if (matNoto != null && matEsatto.isNotBlank() && !matEsatto.equals(matNoto, true)) matEsatto else ""
@@ -255,7 +255,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             marca = m0.marca.trim().let { marcaInElenco(it) ?: it }.take(40),
             // "pa-12" scritto a mano diventa "PA12"; un tipo non in elenco resta com'e'
             materiale = if (!m0.materialeAltro) m0.materiale
-            else m0.materiale.trim().take(20).let { t ->
+            else m0.materiale.trim().take(20).uppercase().let { t ->
                 if (t.isBlank() || t.equals("ALTRO", true)) "ALTRO" else materialeInElenco(t) ?: t
             },
         )

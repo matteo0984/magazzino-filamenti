@@ -349,7 +349,8 @@ def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None,
         sql += " AND UPPER(TRIM(COALESCE(materiale, ''))) NOT IN (" + ", ".join("?" * len(principali)) + ")"
         params += principali
     elif materiale and materiale not in ("Tutti", "Tutti i tipi"):
-        sql += " AND materiale = ?"
+        # senza badare a maiuscole: le bobine registrate prima possono avere "pps" invece di "PPS"
+        sql += " AND UPPER(TRIM(materiale)) = UPPER(?)"
         params.append(materiale)
     if marca == "Altre":
         # marche non comprese tra le principali (anche bobine senza marca)
@@ -391,6 +392,9 @@ def get_elenco(nome: str) -> list:
     if testo:
         try:
             voci = [str(v) for v in json.loads(testo) if str(v).strip()]
+            if nome == "materiali":
+                # tipi sempre in maiuscolo (anche quelli salvati prima, es. "pps" -> "PPS"), senza doppioni
+                voci = list(dict.fromkeys(v.upper() for v in voci))
             return voci
         except (ValueError, TypeError):
             pass
@@ -402,8 +406,10 @@ def _salva_elenco(nome: str, voci: list) -> None:
 
 
 def pulisci_voce(nome: str, voce: str) -> str:
-    """Voce scritta dall'utente pronta da salvare (spazi in piu' tolti, lunghezza massima)."""
-    return " ".join(str(voce or "").split())[:ELENCHI[nome][2]]
+    """Voce scritta dall'utente pronta da salvare (spazi in piu' tolti, lunghezza massima; i tipi di
+    filamento in maiuscolo: "peek" -> "PEEK")."""
+    voce = " ".join(str(voce or "").split())[:ELENCHI[nome][2]]
+    return voce.upper() if nome == "materiali" else voce
 
 
 def aggiungi_voce_elenco(nome: str, voce: str) -> str:
@@ -485,8 +491,8 @@ def materiale_in_elenco(testo: str) -> str | None:
 def normalizza_materiale_salvato(testo: str) -> str:
     """Materiale da salvare: quello dell'elenco se corrisponde, altrimenti il tipo scritto a mano
     (max 20 caratteri), oppure "ALTRO" se manca."""
-    t = (testo or "").strip()[:20]
-    if not t or t.upper() == "ALTRO":
+    t = " ".join((testo or "").split())[:20].upper()  # tipi sempre in maiuscolo
+    if not t or t == "ALTRO":
         return "ALTRO"
     return materiale_in_elenco(t) or t
 

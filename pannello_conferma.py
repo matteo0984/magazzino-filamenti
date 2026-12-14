@@ -142,11 +142,11 @@ class DialogSceltaBobina(ctk.CTkToplevel):
         imposta_icona_finestra(self)
         self.resizable(False, True)
         # solo i tipi delle bobine presenti (con tutti quelli dell'elenco i pulsanti non ci starebbero)
-        presenti = {b.get("materiale") for b in bobine if b.get("materiale")}
+        presenti = {b.get("materiale").upper() for b in bobine if b.get("materiale")}
         elenco = db.get_materiali_menu()
         materiali = ["Tutti"] + [m for m in elenco if m in presenti] + \
             sorted(presenti - set(elenco), key=str.lower)
-        if materiale not in materiali or not any(b.get("materiale") == materiale for b in bobine):
+        if materiale not in materiali or not any((b.get("materiale") or "").upper() == materiale for b in bobine):
             materiale = "Tutti"
 
         # Senza barra del titolo: bordo arancione, si sposta trascinando il titolo, Esc/Chiudi per uscire.
@@ -213,7 +213,7 @@ class DialogSceltaBobina(ctk.CTkToplevel):
         mat = self.var_mat.get()
         trovate = 0
         for b in self.bobine:
-            if mat != "Tutti" and b.get("materiale") != mat:
+            if mat != "Tutti" and (b.get("materiale") or "").upper() != mat.upper():
                 continue
             cerca = f"{b['numero_bobina']} #{b['numero_bobina']:02d} {b.get('marca') or ''} " \
                     f"{b.get('materiale') or ''} {b.get('colore_nome') or ''}".lower()

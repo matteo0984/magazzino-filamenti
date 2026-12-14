@@ -1172,6 +1172,82 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         self.on_salvata()
 
 
+class DialogConferma(ctk.CTkToplevel):
+    """Richiesta di conferma nello stile del programma (scura, bordo arancione, senza barra del titolo):
+    al posto della finestra di sistema bianca. Esc = Annulla, Invio = conferma; si sposta trascinando
+    il titolo. Usare chiedi_conferma()."""
+
+    def __init__(self, master, titolo: str, domanda: str, righe: list, testo_ok: str = "Elimina"):
+        super().__init__(master, fg_color="#1E1E1E")
+        self.risposta = False
+        self.title(titolo)
+        self.overrideredirect(True)
+        self.transient(master)
+        corpo = ctk.CTkFrame(self, fg_color="#1E1E1E", corner_radius=0, border_width=2,
+                             border_color=COLORE_ACCENTO)
+        corpo.pack(fill="both", expand=True)
+        lbl = ctk.CTkLabel(corpo, text=titolo, font=ctk.CTkFont(size=16, weight="bold"),
+                           text_color=COLORE_ACCENTO, anchor="w", cursor="fleur")
+        lbl.pack(fill="x", padx=20, pady=(16, 6))
+        lbl.bind("<ButtonPress-1>", self._inizio_trascina)
+        lbl.bind("<B1-Motion>", self._trascina)
+        ctk.CTkLabel(corpo, text=domanda, font=ctk.CTkFont(size=14, weight="bold"), wraplength=420,
+                     justify="left", anchor="w").pack(fill="x", padx=20, pady=(0, 8))
+        # righe: (testo, colore) — colore None = testo normale
+        for testo, colore in righe:
+            ctk.CTkLabel(corpo, text=testo, wraplength=420, justify="left", anchor="w",
+                         font=ctk.CTkFont(size=13), **({"text_color": colore} if colore else {})).pack(
+                fill="x", padx=20, pady=2)
+        bar = ctk.CTkFrame(corpo, fg_color="transparent")
+        bar.pack(fill="x", padx=20, pady=(14, 16))
+        ctk.CTkButton(bar, text=testo_ok, width=110, fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
+                      font=ctk.CTkFont(weight="bold"), command=self._ok).pack(side="right")
+        ctk.CTkButton(bar, text="Annulla", width=110, fg_color="#3A3A3A", hover_color="#4A4A4A",
+                      command=self.destroy).pack(side="right", padx=8)
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Return>", lambda _e: self._ok())
+        self.update_idletasks()
+        try:  # al centro della finestra da cui e' stata aperta, dentro lo schermo
+            w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+            sx, sy, sw, sh = area_schermo(master)
+            x = min(max(sx, master.winfo_rootx() + (master.winfo_width() - w) // 2), sx + sw - w)
+            y = min(max(sy, master.winfo_rooty() + (master.winfo_height() - h) // 2), sy + sh - h)
+            self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        except Exception:
+            pass
+        self.attributes("-topmost", True)
+        self.lift()
+        self.after(50, self._focus)
+
+    def _focus(self):
+        try:
+            self.focus_force()
+            self.grab_set()
+        except Exception:
+            pass
+
+    def _ok(self):
+        self.risposta = True
+        self.destroy()
+
+    def _inizio_trascina(self, e):
+        self._dx, self._dy = e.x_root - self.winfo_x(), e.y_root - self.winfo_y()
+
+    def _trascina(self, e):
+        self.geometry(f"+{e.x_root - self._dx}+{e.y_root - self._dy}")
+
+
+def chiedi_conferma(master, titolo: str, domanda: str, righe: list, testo_ok: str = "Elimina") -> bool:
+    """Mostra DialogConferma e aspetta la risposta: True se l'utente conferma."""
+    d = DialogConferma(master, titolo, domanda, righe, testo_ok)
+    master.wait_window(d)
+    try:
+        master.grab_set()  # la finestra che l'ha aperta torna modale
+    except Exception:
+        pass
+    return d.risposta
+
+
 class DialogElenco(ctk.CTkToplevel):
     """Aggiunge o elimina le marche (nome="marche") o i tipi di filamento (nome="materiali") dei menu.
     Le modifiche arrivano anche all'app Android con la sincronizzazione."""
@@ -1245,16 +1321,16 @@ class DialogElenco(ctk.CTkToplevel):
         n = len(db.get_bobine(solo_attive=True, marca=voce) if marche
                 else db.get_bobine(solo_attive=True, materiale=voce))
         if marche:
-            domanda = [tr(f'Eliminare la marca "{voce}" dall\'elenco?'),
-                       tr(f'Le eventuali bobine di marca "{voce}" verranno spostate in "Altre" nel filtro del magazzino.')]
+            domanda = f'Eliminare la marca "{voce}" dall\'elenco?'
+            righe = [(f'Le eventuali bobine di marca "{voce}" verranno spostate in "Altre" nel filtro del magazzino.', None)]
         else:
-            domanda = [tr(f'Eliminare il tipo "{voce}" dall\'elenco?'),
-                       tr(f'Le eventuali bobine di tipo "{voce}" verranno spostate in "Altri" nel filtro del magazzino.')]
+            domanda = f'Eliminare il tipo "{voce}" dall\'elenco?'
+            righe = [(f'Le eventuali bobine di tipo "{voce}" verranno spostate in "Altri" nel filtro del magazzino.', None)]
         if n:
-            domanda.append(tr(f"Bobine interessate in magazzino: {n}"))
-        domanda.append(tr("La marca scritta sulle bobine non cambia." if marche else
-                          "Il tipo scritto sulle bobine non cambia."))
-        if not messagebox.askyesno(self.title(), "\n\n".join(domanda), icon="warning", parent=self):
+            righe.append((f"Bobine interessate in magazzino: {n}", COLORE_ACCENTO))
+        righe.append(("La marca scritta sulle bobine non cambia." if marche else
+                      "Il tipo scritto sulle bobine non cambia.", COLORE_TESTO_SEC))
+        if not chiedi_conferma(self, self.title(), domanda, righe):
             return
         try:
             if not db.elimina_voce_elenco(self.nome, voce):
