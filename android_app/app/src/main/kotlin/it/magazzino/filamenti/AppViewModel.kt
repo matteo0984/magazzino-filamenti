@@ -399,15 +399,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Aggiunge o toglie una marca (elenco = "marche") o un tipo ("materiali") dai menu. La modifica si vede
      * subito sul telefono; il PC la registra al prossimo controllo e la ripubblica per tutti.
-     * Restituisce il motivo per cui non si puo' fare, oppure null; l'esito dell'invio arriva in [onEsito]
-     * (testo, true se riuscito), da mostrare nella finestra dell'elenco: un messaggio in fondo allo
-     * schermo resterebbe nascosto dietro la finestra.
+     * La modifica vale SUBITO sul telefono (senza aspettare Google Drive, che puo' metterci qualche
+     * secondo); l'invio al PC avviene in sottofondo e, se non riesce, la modifica viene annullata e
+     * [onErrore] riceve il motivo.
+     * Restituisce (testo da mostrare, true se fatta) da mostrare nella finestra dell'elenco: un messaggio
+     * in fondo allo schermo resterebbe nascosto dietro la finestra.
      */
-    fun modificaElenco(elenco: String, voce: String, aggiungi: Boolean, onEsito: (String, Boolean) -> Unit): String? {
+    fun modificaElenco(elenco: String, voce: String, aggiungi: Boolean, onErrore: (String) -> Unit): Pair<String, Boolean> {
         val v = if (aggiungi) Elenchi.pulisci(elenco, voce) else voce
-        if (aggiungi) Elenchi.erroreNuovaVoce(elenco, v)?.let { return it }
+        if (aggiungi) Elenchi.erroreNuovaVoce(elenco, v)?.let { return it to false }
         else if ((if (elenco == "marche") Elenchi.marche else Elenchi.materiali).size <= 1)
-            return "L'elenco deve contenere almeno una voce"
+            return "L'elenco deve contenere almeno una voce" to false
         val adesso = Date()
         // lo script su Drive accetta solo operazioni con un bobina_id: per gli elenchi il valore non conta
         val op = JSONObject()
@@ -415,21 +417,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .put("tipo", if (aggiungi) "elenco_aggiungi" else "elenco_elimina").put("bobina_id", 1)
             .put("elenco", elenco).put("voce", v)
             .put("data", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(adesso))
+        if (archivio.inventarioJson == null) archivio.inventarioJson = JSONObject().put("bobine", org.json.JSONArray()).toString()
+        modificaInventario { applicaOperazione(it, op) }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("operazione", JSONObject().put("operazione", op))
                 }
-                if (archivio.inventarioJson == null) archivio.inventarioJson = JSONObject().put("bobine", org.json.JSONArray()).toString()
-                modificaInventario { applicaOperazione(it, op) }
-                val etichetta = if (elenco == "marche") "Marca \"$v\" " + (if (aggiungi) "aggiunta all'elenco" else "tolta dall'elenco")
-                else "Tipo \"$v\" " + (if (aggiungi) "aggiunto all'elenco" else "tolto dall'elenco")
-                onEsito(etichetta, true)
             } catch (e: Exception) {
-                onEsito("Modifica non inviata: ${e.message ?: e}", false)
+                // non arrivata al PC: si torna come prima
+                val inversa = JSONObject(op.toString()).put("tipo", if (aggiungi) "elenco_elimina" else "elenco_aggiungi")
+                modificaInventario { applicaOperazione(it, inversa) }
+                onErrore("Modifica non inviata: ${e.message ?: e}")
             }
         }
-        return null
+        return (if (elenco == "marche") "Marca \"$v\" " + (if (aggiungi) "aggiunta all'elenco" else "tolta dall'elenco")
+        else "Tipo \"$v\" " + (if (aggiungi) "aggiunto all'elenco" else "tolto dall'elenco")) to true
     }
 
     /** Elimina, ricalibra o segna come essiccata una bobina: la modifica si vede subito sul telefono

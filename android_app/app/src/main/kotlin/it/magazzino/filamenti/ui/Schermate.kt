@@ -112,7 +112,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Popup
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import it.magazzino.filamenti.AppViewModel
@@ -927,23 +926,23 @@ fun SchermataImpostazioni(vm: AppViewModel) {
 @Composable
 private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit) {
     var nuova by remember { mutableStateOf("") }
-    // esito dell'ultima modifica, mostrato qui dentro (true = riuscita): un messaggio in fondo allo
-    // schermo resterebbe nascosto dietro questa finestra
-    var esito by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    // errore, scritto in rosso sotto il campo finche' non si scrive di nuovo (un messaggio in fondo
+    // allo schermo resterebbe nascosto dietro questa finestra)
+    var errore by remember { mutableStateOf<String?>(null) }
     var daEliminare by remember { mutableStateOf<String?>(null) }
-    // "Tipo/Marca ... aggiunto all'elenco": compare per un attimo sopra la finestra
+    // "Tipo/Marca ... aggiunto/tolto": compare subito al centro della finestra per un paio di secondi
     var avviso by remember { mutableStateOf<String?>(null) }
+    var nAvviso by remember { mutableIntStateOf(0) }
     val marche = elenco == "marche"
     val voci = if (marche) Elenchi.marche.sortedBy { it.lowercase() } else Elenchi.materiali
-    fun modifica(voce: String, aggiungi: Boolean) {
-        esito = null
-        vm.modificaElenco(elenco, voce, aggiungi) { testo, ok ->
-            if (ok && aggiungi) avviso = testo else esito = testo to ok
-        }?.let { esito = it to false }
+    fun modifica(voce: String, aggiungi: Boolean): Boolean {
+        errore = null
+        val (testo, ok) = vm.modificaElenco(elenco, voce, aggiungi) { e -> avviso = null; errore = e }
+        if (ok) { avviso = testo; nAvviso++ } else errore = testo
+        return ok
     }
     fun aggiungi() {
-        modifica(nuova, aggiungi = true)
-        if (esito == null) nuova = ""
+        if (modifica(nuova, aggiungi = true)) nuova = ""
     }
     daEliminare?.let { v ->
         val n = vm.bobineConVoce(elenco, v)
@@ -967,26 +966,16 @@ private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit)
         onDismissRequest = onChiudi,
         title = { Text(if (elenco == "marche") "Marche filamento" else "Tipi di filamento") },
         text = {
+          Box {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Voci dei menu di Nuova bobina e dei filtri del magazzino. Le modifiche arrivano anche al PC.",
                     color = TestoSecondario, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)).let { t -> if (marche) t else t.uppercase() }; esito = null },
+                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)).let { t -> if (marche) t else t.uppercase() }; errore = null },
                         if (elenco == "marche") "Nuova marca" else "Nuovo tipo (es. PEEK)", Modifier.weight(1f))
                     Button(onClick = { aggiungi() }, colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Aggiungi") }
                 }
-                avviso?.let { testo ->
-                    LaunchedEffect(testo) { kotlinx.coroutines.delay(1600); avviso = null }
-                    Popup(alignment = Alignment.Center) {
-                        Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2E7D32))
-                            .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("✓", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(10.dp))
-                            Text(testo, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                esito?.let { (testo, ok) -> Text(testo, color = if (ok) Color(0xFF81C784) else Color(0xFFE57373), fontSize = 13.sp) }
+                errore?.let { Text(it, color = Color(0xFFE57373), fontSize = 13.sp) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(voci, key = { it }) { v ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(6.dp)).background(Card2)
@@ -999,6 +988,17 @@ private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit)
                     }
                 }
             }
+            // avviso sopra l'elenco, al centro della finestra
+            avviso?.let { testo ->
+                LaunchedEffect(nAvviso) { kotlinx.coroutines.delay(2200); avviso = null }
+                Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2E7D32))
+                    .padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("✓", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(10.dp))
+                    Text(testo, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+          }
         },
         confirmButton = { TextButton(onClick = onChiudi) { Text("Chiudi") } },
     )

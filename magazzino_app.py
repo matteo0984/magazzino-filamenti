@@ -1380,6 +1380,7 @@ class DialogElenco(ctk.CTkToplevel):
             messagebox.showwarning(self.title(), str(e), parent=self)
             return
         self._riempi()
+        self._avviso(self.msg_tolta.format(voce))
         self.on_modificato(self.msg_tolta.format(voce))
 
 
