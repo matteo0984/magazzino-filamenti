@@ -9,6 +9,7 @@ Ogni connessione usa journal_mode=WAL e timeout=15s per permettere l'accesso
 concorrente di popup_conferma.py e magazzino_app.py.
 """
 
+import json
 import os
 import re
 import sqlite3
@@ -25,12 +26,14 @@ else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "magazzino_filamenti.db")
 
-# Tipi di filamento del menu (uguali a MATERIALI dell'app Android). "ALTRO" apre il campo per
+# Tipi di filamento PREDEFINITI del menu (uguali a quelli dell'app Android). L'elenco in uso si
+# modifica dalle Impostazioni (get_materiali); "ALTRO" e' sempre l'ultima voce e apre il campo per
 # scrivere a mano un tipo non in elenco, che viene salvato cosi' com'e' (es. "PEEK").
 MATERIALI = ["PLA", "PETG", "PCTG", "PET", "ABS", "ASA", "HIPS", "TPU", "PA6", "PA12", "PC", "PP",
              "PVA", "PVB", "ALTRO"]
 
-# Marche di filamento piu' diffuse, per il filtro del magazzino (si aggiungono quelle gia' presenti)
+# Marche PREDEFINITE (le piu' diffuse) per il menu Marca e il filtro del magazzino. L'elenco in
+# uso si modifica dalle Impostazioni (get_marche).
 MARCHE_PRINCIPALI = [
     "Prusament", "Bambu Lab", "eSUN", "Polymaker", "Elegoo", "Sunlu", "Creality", "Anycubic",
     "Eryone", "Overture", "Jayo", "Kingroon", "Geeetech", "Fiberlogy", "Extrudr", "ColorFabb",
@@ -342,7 +345,7 @@ def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None,
         sql += " AND attiva = 1"
     if materiale == "Altri":
         # voce "Altri" del filtro: materiale ALTRO o comunque non tra quelli in elenco
-        principali = [m for m in MATERIALI if m != "ALTRO"]
+        principali = [m.upper() for m in get_materiali()] or ["ALTRO"]
         sql += " AND UPPER(TRIM(COALESCE(materiale, ''))) NOT IN (" + ", ".join("?" * len(principali)) + ")"
         params += principali
     elif materiale and materiale not in ("Tutti", "Tutti i tipi"):
@@ -350,7 +353,7 @@ def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None,
         params.append(materiale)
     if marca == "Altre":
         # marche non comprese tra le principali (anche bobine senza marca)
-        for m in MARCHE_PRINCIPALI:
+        for m in get_marche():
             sql += " AND LOWER(TRIM(COALESCE(marca, ''))) NOT LIKE LOWER(?) || '%'"
             params.append(m)
     elif marca and marca != "Tutte le marche":
@@ -367,33 +370,114 @@ def get_bobine(solo_attive: bool = True, testo: str = "", materiale: str = None,
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
 
+# ---------------------------------------------------------------------------
+# Elenchi di marche e tipi (modificabili dalle Impostazioni, sincronizzati con l'app Android)
+# ---------------------------------------------------------------------------
+ELENCHI = {"marche": ("elenco_marche", MARCHE_PRINCIPALI, 40),
+           "materiali": ("elenco_materiali", [m for m in MATERIALI if m != "ALTRO"], 20)}
+# voci dei menu e dei filtri che non possono diventare marche o tipi
+VOCI_RISERVATE = {"altra", "altre", "altro", "altri", "tutte le marche", "tutti i tipi", "tutti"}
+
+
+def _norm(x: str) -> str:
+    return "".join(c for c in (x or "").lower() if c.isalnum())
+
+
+def get_elenco(nome: str) -> list:
+    """Voci dell'elenco "marche" o "materiali" (senza "Altra"/"ALTRO"): quelle salvate, oppure le
+    predefinite se l'elenco non e' mai stato modificato."""
+    chiave, predefinito, _ = ELENCHI[nome]
+    testo = get_impostazione(chiave)
+    if testo:
+        try:
+            voci = [str(v) for v in json.loads(testo) if str(v).strip()]
+            return voci
+        except (ValueError, TypeError):
+            pass
+    return list(predefinito)
+
+
+def _salva_elenco(nome: str, voci: list) -> None:
+    set_impostazione(ELENCHI[nome][0], json.dumps(voci, ensure_ascii=False))
+
+
+def pulisci_voce(nome: str, voce: str) -> str:
+    """Voce scritta dall'utente pronta da salvare (spazi in piu' tolti, lunghezza massima)."""
+    return " ".join(str(voce or "").split())[:ELENCHI[nome][2]]
+
+
+def aggiungi_voce_elenco(nome: str, voce: str) -> str:
+    """Aggiunge una marca o un tipo all'elenco e la restituisce. ValueError se vuota, riservata o gia'
+    presente (senza badare a maiuscole, spazi e trattini)."""
+    voce = pulisci_voce(nome, voce)
+    if not _norm(voce):
+        raise ValueError("Scrivi il nome da aggiungere")
+    if voce.lower() in VOCI_RISERVATE:
+        raise ValueError(f'"{voce}" non si può usare come nome')
+    voci = get_elenco(nome)
+    if any(_norm(v) == _norm(voce) for v in voci):
+        raise ValueError(f'"{voce}" è già nell\'elenco')
+    voci.append(voce)
+    _salva_elenco(nome, voci)
+    return voce
+
+
+def elimina_voce_elenco(nome: str, voce: str) -> str | None:
+    """Toglie una voce dall'elenco (le bobine gia' registrate non cambiano) e restituisce il nome
+    com'era scritto nell'elenco; None se non c'era. ValueError se e' l'ultima rimasta."""
+    voci = get_elenco(nome)
+    tolte = [v for v in voci if _norm(v) == _norm(voce)]
+    if not tolte:
+        return None
+    if len(tolte) == len(voci):
+        raise ValueError("L'elenco deve contenere almeno una voce")
+    _salva_elenco(nome, [v for v in voci if v not in tolte])
+    return tolte[0]
+
+
+def get_marche() -> list:
+    """Marche dell'elenco in ordine alfabetico (menu Marca e filtro del magazzino)."""
+    return sorted(get_elenco("marche"), key=str.lower)
+
+
+def get_materiali() -> list:
+    """Tipi di filamento dell'elenco, senza "ALTRO"."""
+    return get_elenco("materiali")
+
+
+def get_materiali_menu() -> list:
+    """Voci del menu Materiale: i tipi dell'elenco e, in fondo, "ALTRO"."""
+    return get_materiali() + ["ALTRO"]
+
+
 def get_marche_selezionabili() -> list:
     """Voci del menu Marca della nuova bobina: le stesse marche del filtro, in ordine alfabetico."""
-    return sorted(MARCHE_PRINCIPALI, key=str.lower)
+    return get_marche()
 
 
 def marca_in_elenco(testo: str) -> str | None:
     """La marca dell'elenco che corrisponde a "testo" (senza badare a maiuscole, spazi e trattini:
     "ESun" -> "eSUN", "BambuLab" -> "Bambu Lab"), oppure None se non e' tra quelle selezionabili."""
-    def norm(x):
-        return "".join(c for c in (x or "").lower() if c.isalnum())
-    t = norm(testo)
+    t = _norm(testo)
     if not t:
         return None
-    for m in MARCHE_PRINCIPALI:
-        if t == norm(m) or t.startswith(norm(m)):
+    marche = get_marche()
+    for m in marche:
+        if t == _norm(m):
             return m
-    return None
+    # "Sunlu PLA+" -> "Sunlu": vince la marca piu' lunga che fa da inizio
+    candidate = [m for m in marche if _norm(m) and t.startswith(_norm(m))]
+    return max(candidate, key=lambda m: len(_norm(m))) if candidate else None
 
 
 def materiale_in_elenco(testo: str) -> str | None:
     """Il tipo dell'elenco che corrisponde a "testo" (senza badare a maiuscole, spazi e trattini:
     "pa-12" -> "PA12"), oppure None se non e' tra quelli selezionabili."""
-    t = "".join(c for c in (testo or "").upper() if c.isalnum())
-    if not t or t == "ALTRO":
+    t = _norm(testo)
+    if not t or t == "altro":
         return None
-    for m in MATERIALI:
-        if m != "ALTRO" and t == m:
+    for m in get_materiali():
+        if t == _norm(m):
             return m
     return None
 
@@ -410,7 +494,7 @@ def normalizza_materiale_salvato(testo: str) -> str:
 def get_marche_filtro() -> list:
     """Voci del filtro marca: le marche principali in ordine alfabetico e, in fondo, "Altre"
     (le bobine di marche non in elenco)."""
-    return sorted(MARCHE_PRINCIPALI, key=str.lower) + ["Altre"]
+    return get_marche() + ["Altre"]
 
 
 def get_bobine_attive() -> list:

@@ -1014,8 +1014,9 @@ class DialogNuovaBobina(ctk.CTkToplevel):
         fm.grid(row=2, column=1, sticky="ew", padx=4, pady=3)
         ctk.CTkLabel(fm, text="Materiale", text_color=COLORE_TESTO_SEC, font=ctk.CTkFont(size=12),
                      height=16, anchor="w").pack(fill="x")
-        self.var_mat = ctk.StringVar(value="PLA")
-        ctk.CTkOptionMenu(fm, values=db.MATERIALI, variable=self.var_mat, height=30, fg_color=COLORE_CARD,
+        materiali = db.get_materiali_menu()
+        self.var_mat = ctk.StringVar(value="PLA" if "PLA" in materiali else materiali[0])
+        ctk.CTkOptionMenu(fm, values=materiali, variable=self.var_mat, height=30, fg_color=COLORE_CARD,
                           button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER,
                           command=lambda _v: self._materiale_cambiato()).pack(fill="x")
 
@@ -1169,6 +1170,85 @@ class DialogNuovaBobina(ctk.CTkToplevel):
             return
         self.destroy()
         self.on_salvata()
+
+
+class DialogElenco(ctk.CTkToplevel):
+    """Aggiunge o elimina le marche (nome="marche") o i tipi di filamento (nome="materiali") dei menu.
+    Le modifiche arrivano anche all'app Android con la sincronizzazione."""
+
+    TESTI = {"marche": ("Marche filamento", "Nuova marca", "Marca \"{}\" aggiunta all'elenco",
+                        "Marca \"{}\" tolta dall'elenco"),
+             "materiali": ("Tipi di filamento", "Nuovo tipo (es. PEEK)", "Tipo \"{}\" aggiunto all'elenco",
+                           "Tipo \"{}\" tolto dall'elenco")}
+
+    def __init__(self, master, nome: str, on_modificato):
+        super().__init__(master, fg_color=COLORE_SFONDO)
+        self.nome, self.on_modificato = nome, on_modificato
+        titolo, segnaposto, self.msg_aggiunta, self.msg_tolta = self.TESTI[nome]
+        self.title(titolo)
+        imposta_icona_finestra(self)
+        self.geometry("420x560")
+        self.resizable(False, True)
+        self.transient(master)
+        self.after(100, self._modale)
+        ctk.CTkLabel(self, text=titolo, font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=COLORE_ACCENTO).pack(anchor="w", padx=14, pady=(12, 0))
+        ctk.CTkLabel(self, text="Voci dei menu di Nuova bobina e dei filtri del magazzino. "
+                                "Le modifiche arrivano anche all'app Android.",
+                     wraplength=390, justify="left", anchor="w", text_color=COLORE_TESTO_SEC,
+                     font=ctk.CTkFont(size=12)).pack(fill="x", padx=14, pady=(2, 6))
+        riga = ctk.CTkFrame(self, fg_color="transparent")
+        riga.pack(fill="x", padx=14, pady=(0, 6))
+        self.ent = ctk.CTkEntry(riga, placeholder_text=segnaposto, height=34)
+        self.ent.pack(side="left", fill="x", expand=True)
+        self.ent.bind("<Return>", lambda _e: self._aggiungi())
+        ctk.CTkButton(riga, text="Aggiungi", width=90, height=34, fg_color=COLORE_ACCENTO,
+                      hover_color=COLORE_ACCENTO_HOVER, command=self._aggiungi).pack(side="left", padx=(6, 0))
+        self.lista = scorrimento_automatico(ctk.CTkScrollableFrame(self, fg_color=COLORE_SFONDO))
+        self.lista.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+        ctk.CTkButton(self, text="Chiudi", fg_color="#3A3A3A", hover_color="#4A4A4A",
+                      command=self.destroy).pack(fill="x", padx=14, pady=(0, 12))
+        self._riempi()
+
+    def _modale(self):
+        try:
+            self.lift()
+            self.focus_force()
+            self.grab_set()
+            self.ent.focus_set()
+        except Exception:
+            pass
+
+    def _riempi(self):
+        for w in self.lista.winfo_children():
+            w.destroy()
+        voci = db.get_marche() if self.nome == "marche" else db.get_materiali()
+        for v in voci:
+            r = ctk.CTkFrame(self.lista, fg_color=COLORE_CARD, corner_radius=6)
+            r.pack(fill="x", pady=2, padx=2)
+            ctk.CTkLabel(r, text=v, anchor="w").pack(side="left", fill="x", expand=True, padx=10, pady=4)
+            ctk.CTkButton(r, text="Elimina", width=70, height=26, fg_color="#3A3A3A", hover_color="#5A2A2A",
+                          command=lambda x=v: self._elimina(x)).pack(side="right", padx=6, pady=4)
+
+    def _aggiungi(self):
+        try:
+            voce = db.aggiungi_voce_elenco(self.nome, self.ent.get())
+        except ValueError as e:
+            messagebox.showwarning(self.title(), str(e), parent=self)
+            return
+        self.ent.delete(0, "end")
+        self._riempi()
+        self.on_modificato(self.msg_aggiunta.format(voce))
+
+    def _elimina(self, voce):
+        try:
+            if not db.elimina_voce_elenco(self.nome, voce):
+                return
+        except ValueError as e:
+            messagebox.showwarning(self.title(), str(e), parent=self)
+            return
+        self._riempi()
+        self.on_modificato(self.msg_tolta.format(voce))
 
 
 class DialogColore(ctk.CTkToplevel):
@@ -2103,6 +2183,7 @@ class MagazzinoApp(ctk.CTk):
                 card = self.cards.get(st["id"])
                 if card:
                     card.aggiorna_bobine(bobine, st["bobina_attiva_id"])
+            self.aggiorna_menu_filtri()
             self.aggiorna_lista_bobine()
             self.aggiorna_storico()
             self._pianifica_pubblicazione_cloud()
@@ -2243,11 +2324,11 @@ class MagazzinoApp(ctk.CTk):
         ctk.CTkButton(filtri, text="🔍", width=36, fg_color=COLORE_ACCENTO, hover_color=COLORE_ACCENTO_HOVER,
                       font=ctk.CTkFont(size=15), command=self.aggiorna_lista_bobine).pack(side="left", padx=(4, 0))
         self.var_filtro_mat = ctk.StringVar(value="Tutti i tipi")
-        ctk.CTkOptionMenu(filtri, values=["Tutti i tipi"] + [m for m in db.MATERIALI if m != "ALTRO"] + ["Altri"],
-                          variable=self.var_filtro_mat,
-                          command=lambda _v: self.aggiorna_lista_bobine(), width=140, fg_color=COLORE_CARD,
-                          button_color=COLORE_ACCENTO, button_hover_color=COLORE_ACCENTO_HOVER
-                          ).pack(side="left", padx=(10, 0))
+        self.menu_mat = ctk.CTkOptionMenu(filtri, values=self._voci_filtro_mat(), variable=self.var_filtro_mat,
+                                          command=lambda _v: self.aggiorna_lista_bobine(), width=140,
+                                          fg_color=COLORE_CARD, button_color=COLORE_ACCENTO,
+                                          button_hover_color=COLORE_ACCENTO_HOVER)
+        self.menu_mat.pack(side="left", padx=(10, 0))
         self.var_filtro_marca = ctk.StringVar(value="Tutte le marche")
         self.menu_marca = ctk.CTkOptionMenu(filtri, values=["Tutte le marche"] + db.get_marche_filtro(),
                                             variable=self.var_filtro_marca, dynamic_resizing=False,
@@ -2263,6 +2344,23 @@ class MagazzinoApp(ctk.CTk):
         self.lbl_riepilogo.pack(fill="x", padx=8)
         self.lista_bobine = scorrimento_automatico(ctk.CTkScrollableFrame(t, fg_color=COLORE_SFONDO))
         self.lista_bobine.pack(fill="both", expand=True, padx=4, pady=4)
+
+    @staticmethod
+    def _voci_filtro_mat() -> list:
+        return ["Tutti i tipi"] + db.get_materiali() + ["Altri"]
+
+    def aggiorna_menu_filtri(self):
+        """Voci dei filtri Tipo e Marca dopo una modifica agli elenchi (dal PC o dal telefono)."""
+        if not hasattr(self, "menu_mat"):
+            return
+        for menu, var, voci, tutte in ((self.menu_mat, self.var_filtro_mat, self._voci_filtro_mat(), "Tutti i tipi"),
+                                       (self.menu_marca, self.var_filtro_marca,
+                                        ["Tutte le marche"] + db.get_marche_filtro(), "Tutte le marche")):
+            if list(menu.cget("values")) != voci:
+                menu.configure(values=voci)
+                if var.get() not in voci:
+                    var.set(tutte)
+                    menu.set(tutte)
 
     def aggiorna_lista_bobine(self):
         if not hasattr(self, "lista_bobine"):
@@ -2390,6 +2488,7 @@ class MagazzinoApp(ctk.CTk):
         self.tab_storico.pack(fill="both", expand=True, padx=8, pady=(0, 8))
 
         self._costruisci_cloud(t)
+        self._costruisci_elenchi(t)
         self._costruisci_lingua(t)
 
         self.var_avvio = ctk.BooleanVar(value=avvio_automatico_attivo())
@@ -2397,6 +2496,22 @@ class MagazzinoApp(ctk.CTk):
                               "monitorate anche senza aprire il programma",
                       variable=self.var_avvio, progress_color=COLORE_ACCENTO,
                       command=self._cambia_avvio_automatico).pack(anchor="w", padx=12, pady=(2, 8))
+
+    # --------------------------------------------- elenchi marche e tipi
+    def _costruisci_elenchi(self, master):
+        f = ctk.CTkFrame(master, fg_color=COLORE_CARD, corner_radius=10)
+        f.pack(fill="x", padx=8, pady=(6, 2))
+        ctk.CTkLabel(f, text="Elenchi", font=ctk.CTkFont(size=14, weight="bold"),
+                     text_color=COLORE_ACCENTO).pack(side="left", padx=10, pady=8)
+        for testo, nome in (("Aggiungi marca filamento ad elenco", "marche"),
+                            ("Aggiungi tipo filamento ad elenco", "materiali")):
+            ctk.CTkButton(f, text=testo, fg_color=COLORE_CARD_2, hover_color="#444444",
+                          command=lambda n=nome: DialogElenco(self, n, self._elenco_modificato)).pack(
+                side="left", padx=6, pady=8)
+
+    def _elenco_modificato(self, msg: str):
+        self.aggiungi_log(msg)
+        self.ricarica_tutto()  # filtri aggiornati e inventario ripubblicato per il telefono
 
     # --------------------------------------------- lingua
     def _costruisci_lingua(self, master):

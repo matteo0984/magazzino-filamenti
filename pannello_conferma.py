@@ -143,8 +143,9 @@ class DialogSceltaBobina(ctk.CTkToplevel):
         self.resizable(False, True)
         # solo i tipi delle bobine presenti (con tutti quelli dell'elenco i pulsanti non ci starebbero)
         presenti = {b.get("materiale") for b in bobine if b.get("materiale")}
-        materiali = ["Tutti"] + [m for m in db.MATERIALI if m in presenti] + \
-            sorted(presenti - set(db.MATERIALI), key=str.lower)
+        elenco = db.get_materiali_menu()
+        materiali = ["Tutti"] + [m for m in elenco if m in presenti] + \
+            sorted(presenti - set(elenco), key=str.lower)
         if materiale not in materiali or not any(b.get("materiale") == materiale for b in bobine):
             materiale = "Tutti"
 

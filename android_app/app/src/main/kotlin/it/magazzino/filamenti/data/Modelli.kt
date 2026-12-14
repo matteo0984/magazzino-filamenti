@@ -1,25 +1,69 @@
 package it.magazzino.filamenti.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Tipi di filamento del menu (uguali a MATERIALI del PC). "ALTRO" apre il campo per scriverlo a mano. */
-val MATERIALI = listOf("PLA", "PETG", "PCTG", "PET", "ABS", "ASA", "HIPS", "TPU", "PA6", "PA12", "PC", "PP",
-    "PVA", "PVB", "ALTRO")
+/** Tipi di filamento predefiniti (uguali a quelli del PC), senza "ALTRO". */
+val MATERIALI_PREDEFINITI = listOf("PLA", "PETG", "PCTG", "PET", "ABS", "ASA", "HIPS", "TPU", "PA6", "PA12", "PC", "PP",
+    "PVA", "PVB")
 
-/** Il tipo dell'elenco che corrisponde a [testo] ("pa-12" -> "PA12"), oppure null. Uguale a materiale_in_elenco() del PC. */
-fun materialeInElenco(testo: String): String? {
-    val t = testo.uppercase().filter { it.isLetterOrDigit() }
-    if (t.isEmpty() || t == "ALTRO") return null
-    return MATERIALI.firstOrNull { it != "ALTRO" && it == t }
-}
-
-/** Marche di filamento piu' diffuse, per il filtro (uguali a MARCHE_PRINCIPALI del PC). */
-val MARCHE_PRINCIPALI = listOf(
+/** Marche predefinite, le piu' diffuse (uguali a quelle del PC). */
+val MARCHE_PREDEFINITE = listOf(
     "Prusament", "Bambu Lab", "eSUN", "Polymaker", "Elegoo", "Sunlu", "Creality", "Anycubic",
     "Eryone", "Overture", "Jayo", "Kingroon", "Geeetech", "Fiberlogy", "Extrudr", "ColorFabb",
     "Fillamentum", "Spectrum", "Formfutura", "3DJake", "Das Filament", "Sovol", "R3D",
-).sortedBy { it.lowercase() }
+)
+
+/**
+ * Elenchi di marche e tipi in uso: arrivano dal PC con l'inventario (si modificano dalle Impostazioni,
+ * sul PC o sul telefono). Finche' il PC non li ha pubblicati valgono quelli predefiniti.
+ */
+object Elenchi {
+    var marche by mutableStateOf(MARCHE_PREDEFINITE)
+    var materiali by mutableStateOf(MATERIALI_PREDEFINITI)
+
+    fun imposta(inv: Inventario?) {
+        marche = inv?.marche?.takeIf { it.isNotEmpty() } ?: MARCHE_PREDEFINITE
+        materiali = inv?.materiali?.takeIf { it.isNotEmpty() } ?: MATERIALI_PREDEFINITI
+    }
+
+    /** Lunghezza massima di una voce, come sul PC. */
+    fun lunghezzaMax(elenco: String) = if (elenco == "marche") 40 else 20
+
+    fun pulisci(elenco: String, voce: String) = voce.trim().split(Regex("\\s+")).joinToString(" ").take(lunghezzaMax(elenco))
+
+    /** Motivo per cui [voce] non si puo' aggiungere (come aggiungi_voce_elenco() del PC), oppure null. */
+    fun erroreNuovaVoce(elenco: String, voce: String): String? {
+        val v = pulisci(elenco, voce)
+        val voci = if (elenco == "marche") marche else materiali
+        return when {
+            norm(v).isEmpty() -> "Scrivi il nome da aggiungere"
+            v.lowercase() in VOCI_RISERVATE -> "\"$v\" non si può usare come nome"
+            voci.any { norm(it) == norm(v) } -> "\"$v\" è già nell'elenco"
+            else -> null
+        }
+    }
+
+    private val VOCI_RISERVATE = setOf("altra", "altre", "altro", "altri", "tutte le marche", "tutti i tipi", "tutti")
+}
+
+private fun norm(x: String) = x.lowercase().filter { it.isLetterOrDigit() }
+
+/** Voci del menu Materiale: i tipi dell'elenco e, in fondo, "ALTRO" (apre il campo per scriverlo a mano). */
+val MATERIALI: List<String> get() = Elenchi.materiali + "ALTRO"
+
+/** Marche dell'elenco in ordine alfabetico (menu Marca e filtro). */
+val MARCHE_PRINCIPALI: List<String> get() = Elenchi.marche.sortedBy { it.lowercase() }
+
+/** Il tipo dell'elenco che corrisponde a [testo] ("pa-12" -> "PA12"), oppure null. Uguale a materiale_in_elenco() del PC. */
+fun materialeInElenco(testo: String): String? {
+    val t = norm(testo)
+    if (t.isEmpty() || t == "altro") return null
+    return Elenchi.materiali.firstOrNull { norm(it) == t }
+}
 
 /** Voce del menu Marca che apre il campo per scrivere a mano una marca non in elenco. */
 const val ALTRA_MARCA = "Altra"
@@ -30,16 +74,18 @@ const val ALTRA_MARCA = "Altra"
  * Uguale a marca_in_elenco() del PC.
  */
 fun marcaInElenco(testo: String): String? {
-    fun norm(x: String) = x.lowercase().filter { it.isLetterOrDigit() }
     val t = norm(testo)
     if (t.isEmpty()) return null
-    return MARCHE_PRINCIPALI.firstOrNull { t == norm(it) || t.startsWith(norm(it)) }
+    val marche = MARCHE_PRINCIPALI
+    marche.firstOrNull { t == norm(it) }?.let { return it }
+    // "Sunlu PLA+" -> "Sunlu": vince la marca piu' lunga che fa da inizio
+    return marche.filter { norm(it).isNotEmpty() && t.startsWith(norm(it)) }.maxByOrNull { norm(it).length }
 }
 
 /** Filtri come sul PC: "Tutti i tipi"/"Altri" per il materiale, "Tutte le marche"/"Altre" per la marca. */
 fun passaFiltroMateriale(materiale: String, filtro: String): Boolean = when (filtro) {
     "Tutti i tipi" -> true
-    "Altri" -> materiale.trim().uppercase() !in MATERIALI.filter { it != "ALTRO" }
+    "Altri" -> materiale.trim().uppercase() !in Elenchi.materiali.map { it.uppercase() }
     else -> materiale == filtro
 }
 
@@ -96,14 +142,22 @@ data class Bobina(
     }
 }
 
-data class Inventario(val bobine: List<Bobina>, val numeriLiberi: List<Int>, val aggiornato: String) {
+data class Inventario(
+    val bobine: List<Bobina>, val numeriLiberi: List<Int>, val aggiornato: String,
+    /** Elenchi dei menu pubblicati dal PC (null con un programma PC che non li manda ancora). */
+    val marche: List<String>? = null, val materiali: List<String>? = null,
+) {
     companion object {
         fun daJson(o: JSONObject?): Inventario? {
             if (o == null) return null
             val arr = o.optJSONArray("bobine") ?: JSONArray()
             val bobine = (0 until arr.length()).map { Bobina.daJson(arr.getJSONObject(it)) }.sortedBy { it.numero }
             val lib = o.optJSONArray("numeri_liberi") ?: JSONArray()
-            return Inventario(bobine, (0 until lib.length()).map { lib.getInt(it) }, o.optString("aggiornato"))
+            fun elenco(k: String) = o.optJSONArray(k)?.let { a ->
+                (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() && !it.equals("ALTRO", true) }
+            }
+            return Inventario(bobine, (0 until lib.length()).map { lib.getInt(it) }, o.optString("aggiornato"),
+                elenco("marche"), elenco("materiali"))
         }
     }
 }
@@ -153,12 +207,13 @@ data class ModuloBobina(
 
 /**
  * Riconosce nel materiale letto da Gemini uno dei tipi dell'elenco (es. "PLA Silk" -> PLA, "PA6-CF" -> PA6).
- * null se non e' nessuno di quelli: allora si sceglie "ALTRO" e il tipo si scrive a mano.
+ * Vale anche per i tipi aggiunti dall'utente. null se non e' nessuno di quelli: allora si sceglie
+ * "ALTRO" e il tipo si scrive a mano.
  */
 fun normalizzaMateriale(testo: String): String? {
     val t = testo.uppercase()
     fun c(r: String) = Regex(r).containsMatchIn(t)
-    return when {
+    val noto = when {
         "PCTG" in t -> "PCTG"
         "PETG" in t || "PET-G" in t -> "PETG"
         c("\\bPET\\b") -> "PET"
@@ -174,5 +229,11 @@ fun normalizzaMateriale(testo: String): String? {
         c("\\bPC\\b") || "POLYCARBONATE" in t || "POLICARBONATO" in t -> "PC"
         c("\\bPP\\b") || "POLYPROPYLENE" in t || "POLIPROPILENE" in t -> "PP"
         else -> null
+    }
+    // solo se il tipo e' ancora nell'elenco (l'utente puo' averlo tolto)
+    noto?.let { materialeInElenco(it) }?.let { return it }
+    // tipi aggiunti dall'utente (es. "PEEK" in "PEEK-CF"): il nome piu' lungo che compare come parola
+    return Elenchi.materiali.sortedByDescending { it.length }.firstOrNull { m ->
+        Regex("(^|[^A-Z0-9])" + Regex.escape(m.uppercase()) + "($|[^A-Z0-9])").containsMatchIn(t)
     }
 }

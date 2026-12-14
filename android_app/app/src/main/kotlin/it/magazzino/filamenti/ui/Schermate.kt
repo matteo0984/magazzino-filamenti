@@ -57,6 +57,7 @@ import it.magazzino.filamenti.data.passaFiltroMarca
 import it.magazzino.filamenti.data.passaFiltroMateriale
 import it.magazzino.filamenti.data.MARCHE_PRINCIPALI
 import it.magazzino.filamenti.data.ALTRA_MARCA
+import it.magazzino.filamenti.data.Elenchi
 import it.magazzino.filamenti.data.marcaInElenco
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -888,6 +889,8 @@ fun SchermataImpostazioni(vm: AppViewModel) {
     var codice by rememberSaveable { mutableStateOf(a.codiceSegreto) }
     var chiave by rememberSaveable { mutableStateOf(a.chiaveGemini) }
     var modello by rememberSaveable { mutableStateOf(a.modelloGemini) }
+    var elencoAperto by rememberSaveable { mutableStateOf<String?>(null) }
+    elencoAperto?.let { DialogElenco(vm, it) { elencoAperto = null } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Impostazioni", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Arancione)
         Text("Lingua", fontWeight = FontWeight.Bold)
@@ -895,6 +898,10 @@ fun SchermataImpostazioni(vm: AppViewModel) {
             val c = Lingua.NOMI.entries.firstOrNull { it.value == nome }?.key ?: "en"
             Lingua.imposta(c); a.lingua = c
         }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(4.dp))
+        Text("Elenchi", fontWeight = FontWeight.Bold)
+        OutlinedButton(onClick = { elencoAperto = "marche" }, Modifier.fillMaxWidth()) { Text("Aggiungi marca filamento ad elenco") }
+        OutlinedButton(onClick = { elencoAperto = "materiali" }, Modifier.fillMaxWidth()) { Text("Aggiungi tipo filamento ad elenco") }
         Spacer(Modifier.height(4.dp))
         Text("Google Drive (stessi dati inseriti nel programma PC)", fontWeight = FontWeight.Bold)
         Campo("URL App web (…/exec)", url, { url = it })
@@ -913,6 +920,46 @@ fun SchermataImpostazioni(vm: AppViewModel) {
         Text("Il telefono non usa il Wi-Fi di casa: comunica con il PC tramite una cartella del tuo Google Drive, " +
             "anche con i dati mobili.", color = TestoSecondario, fontSize = 12.sp, textAlign = TextAlign.Start)
     }
+}
+
+/** Aggiunge o elimina le marche ("marche") o i tipi di filamento ("materiali") dei menu; le modifiche vanno anche al PC. */
+@Composable
+private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit) {
+    var nuova by remember { mutableStateOf("") }
+    var errore by remember { mutableStateOf<String?>(null) }
+    val voci = if (elenco == "marche") Elenchi.marche.sortedBy { it.lowercase() } else Elenchi.materiali
+    fun aggiungi() {
+        errore = vm.modificaElenco(elenco, nuova, aggiungi = true)
+        if (errore == null) nuova = ""
+    }
+    AlertDialog(
+        onDismissRequest = onChiudi,
+        title = { Text(if (elenco == "marche") "Marche filamento" else "Tipi di filamento") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Voci dei menu di Nuova bobina e dei filtri del magazzino. Le modifiche arrivano anche al PC.",
+                    color = TestoSecondario, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)); errore = null },
+                        if (elenco == "marche") "Nuova marca" else "Nuovo tipo (es. PEEK)", Modifier.weight(1f))
+                    Button(onClick = { aggiungi() }, colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Aggiungi") }
+                }
+                errore?.let { Text(it, color = Rosso, fontSize = 13.sp) }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(voci, key = { it }) { v ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(6.dp)).background(Card2)
+                            .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(v, Modifier.weight(1f), fontSize = 15.sp)
+                            TextButton(onClick = { errore = vm.modificaElenco(elenco, v, aggiungi = false) }) {
+                                Text("Elimina", color = Rosso)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onChiudi) { Text("Chiudi") } },
+    )
 }
 
 @Suppress("unused")

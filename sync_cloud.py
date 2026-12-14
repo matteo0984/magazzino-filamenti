@@ -79,7 +79,8 @@ def costruisci_inventario() -> dict:
             "foto": b.get("foto") or "",
         })
     return {"bobine": bobine, "numeri_liberi": db.get_riepilogo_numeri(10)["liberi"],
-            "materiali": list(db.MATERIALI)}
+            # elenchi dei menu Marca e Materiale, modificabili dal PC e dal telefono
+            "marche": db.get_marche(), "materiali": db.get_materiali()}
 
 
 def _num(v, predefinito):
@@ -141,6 +142,9 @@ def scarica_foto(nome: str) -> str:
 def applica_operazione(op: dict) -> str:
     """Applica una modifica arrivata dal telefono e restituisce il messaggio per il registro
     ("" se la bobina non esiste piu': l'operazione viene scartata)."""
+    tipo = str(op.get("tipo") or "")
+    if tipo.startswith("elenco_"):
+        return applica_operazione_elenco(op)
     try:
         bid = int(op.get("bobina_id"))
     except (TypeError, ValueError):
@@ -149,7 +153,6 @@ def applica_operazione(op: dict) -> str:
     if not b or not b["attiva"]:
         return ""
     num = f"#{b['numero_bobina']:02d}"
-    tipo = str(op.get("tipo") or "")
     if tipo == "elimina":
         db.elimina_bobina(bid)
         nome = " ".join(p for p in (b["marca"], b["materiale"], b["colore_nome"]) if p)
@@ -166,6 +169,30 @@ def applica_operazione(op: dict) -> str:
             data = datetime.now().strftime("%Y-%m-%d")
         db.segna_essiccata(bid, data)
         return f"Bobina {num} segnata come essiccata il {data} dal telefono"
+    return f"Modifica dal telefono non riconosciuta ({tipo}): aggiorna il programma del PC"
+
+
+NOMI_ELENCHI = {"marche": ("Marca", "aggiunta", "tolta"), "materiali": ("Tipo", "aggiunto", "tolto")}
+
+
+def applica_operazione_elenco(op: dict) -> str:
+    """Marca o tipo di filamento aggiunto/tolto dall'elenco sul telefono. Lo script su Drive accetta
+    solo operazioni con un bobina_id: per queste il telefono ne manda uno qualsiasi, che non conta."""
+    tipo = str(op.get("tipo") or "")
+    nome = str(op.get("elenco") or "")
+    if nome not in NOMI_ELENCHI:
+        return ""
+    voce = db.pulisci_voce(nome, op.get("voce"))
+    etichetta, aggiunta, tolta = NOMI_ELENCHI[nome]
+    try:
+        if tipo == "elenco_aggiungi":
+            voce = db.aggiungi_voce_elenco(nome, voce)
+            return f"{etichetta} \"{voce}\" {aggiunta} all'elenco dal telefono"
+        if tipo == "elenco_elimina":
+            tolta_ = db.elimina_voce_elenco(nome, voce)
+            return f"{etichetta} \"{tolta_}\" {tolta} dall'elenco dal telefono" if tolta_ else ""
+    except ValueError:
+        return ""  # gia' presente, vuota o ultima voce: niente da fare
     return f"Modifica dal telefono non riconosciuta ({tipo}): aggiorna il programma del PC"
 
 

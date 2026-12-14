@@ -13,6 +13,9 @@ import it.magazzino.filamenti.data.Archivio
 import it.magazzino.filamenti.data.BobinaInviata
 import it.magazzino.filamenti.data.ClientCloud
 import it.magazzino.filamenti.data.ClientGemini
+import it.magazzino.filamenti.data.Elenchi
+import it.magazzino.filamenti.data.MARCHE_PREDEFINITE
+import it.magazzino.filamenti.data.MATERIALI_PREDEFINITI
 import it.magazzino.filamenti.data.Inventario
 import it.magazzino.filamenti.data.MATERIALI
 import it.magazzino.filamenti.data.ModuloBobina
@@ -50,7 +53,7 @@ data class StatoApp(
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val archivio = Archivio(app)
-    private val _stato = MutableStateFlow(StatoApp(inventario = archivio.inventario(), inviate = archivio.inviate))
+    private val _stato = MutableStateFlow(StatoApp(inventario = inventarioSalvato(), inviate = archivio.inviate))
     val stato: StateFlow<StatoApp> = _stato.asStateFlow()
     private var fotoPerInvio: String? = null  // JPEG ridotto in base64, salvato su Drive insieme alla bobina
     private var numeroAuto = ""                // ultimo numero proposto in automatico
@@ -81,7 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { pulisciFotoLocali() }
                 aggiornaInviate(r)
                 _stato.update {
-                    it.copy(inventario = archivio.inventario(), inviate = archivio.inviate, inAggiornamento = false)
+                    it.copy(inventario = inventarioSalvato(), inviate = archivio.inviate, inAggiornamento = false)
                 }
                 // numero ancora quello proposto in automatico: lo ricalcolo con l'inventario aggiornato
                 val m = _stato.value.modulo
@@ -333,8 +336,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             modifica(inv)
             archivio.inventarioJson = inv.toString()
         }
-        _stato.update { it.copy(inventario = archivio.inventario()) }
+        _stato.update { it.copy(inventario = inventarioSalvato()) }
     }
+
+    /** Inventario salvato sul telefono; aggiorna anche gli elenchi di marche e tipi dei menu. */
+    private fun inventarioSalvato(): Inventario? = archivio.inventario().also { Elenchi.imposta(it) }
 
     private fun trovaBobina(inv: JSONObject, id: Long): JSONObject? {
         val arr = inv.optJSONArray("bobine") ?: return null
@@ -367,7 +373,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!lordo.isNaN()) b.put("peso_residuo_g", max(0.0, lordo - b.optDouble("peso_tara_g", 0.0)))
             }
             "essiccata" -> trovaBobina(inv, id)?.put("ultima_essiccazione", op.optString("giorno"))
+            "elenco_aggiungi", "elenco_elimina" -> {
+                val nome = op.optString("elenco")
+                if (nome != "marche" && nome != "materiali") return
+                val voce = op.optString("voce")
+                fun norm(x: String) = x.lowercase().filter { it.isLetterOrDigit() }
+                // inventario di un programma PC che non manda ancora gli elenchi: si parte dai predefiniti
+                val prima = inv.optJSONArray(nome)?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                    ?: if (nome == "marche") MARCHE_PREDEFINITE else MATERIALI_PREDEFINITI
+                val dopo = if (op.optString("tipo") == "elenco_aggiungi") {
+                    if (prima.any { norm(it) == norm(voce) }) prima else prima + voce
+                } else prima.filter { norm(it) != norm(voce) }.ifEmpty { prima }
+                inv.put(nome, org.json.JSONArray(dopo))
+            }
         }
+    }
+
+    /**
+     * Aggiunge o toglie una marca (elenco = "marche") o un tipo ("materiali") dai menu. La modifica si vede
+     * subito sul telefono; il PC la registra al prossimo controllo e la ripubblica per tutti.
+     * Restituisce il motivo per cui non si puo' fare, oppure null.
+     */
+    fun modificaElenco(elenco: String, voce: String, aggiungi: Boolean): String? {
+        val v = if (aggiungi) Elenchi.pulisci(elenco, voce) else voce
+        if (aggiungi) Elenchi.erroreNuovaVoce(elenco, v)?.let { return it }
+        else if ((if (elenco == "marche") Elenchi.marche else Elenchi.materiali).size <= 1)
+            return "L'elenco deve contenere almeno una voce"
+        val adesso = Date()
+        // lo script su Drive accetta solo operazioni con un bobina_id: per gli elenchi il valore non conta
+        val op = JSONObject()
+            .put("id", SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(adesso) + "_" + UUID.randomUUID().toString().replace("-", "").take(10))
+            .put("tipo", if (aggiungi) "elenco_aggiungi" else "elenco_elimina").put("bobina_id", 1)
+            .put("elenco", elenco).put("voce", v)
+            .put("data", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(adesso))
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ClientCloud(archivio.urlScript, archivio.codiceSegreto).chiama("operazione", JSONObject().put("operazione", op))
+                }
+                if (archivio.inventarioJson == null) archivio.inventarioJson = JSONObject().put("bobine", org.json.JSONArray()).toString()
+                modificaInventario { applicaOperazione(it, op) }
+                val etichetta = if (elenco == "marche") "Marca \"$v\" " + (if (aggiungi) "aggiunta all'elenco" else "tolta dall'elenco")
+                else "Tipo \"$v\" " + (if (aggiungi) "aggiunto all'elenco" else "tolto dall'elenco")
+                _stato.update { it.copy(messaggio = etichetta) }
+            } catch (e: Exception) {
+                _stato.update { it.copy(messaggio = "Modifica non inviata: ${e.message ?: e}") }
+            }
+        }
+        return null
     }
 
     /** Elimina, ricalibra o segna come essiccata una bobina: la modifica si vede subito sul telefono
