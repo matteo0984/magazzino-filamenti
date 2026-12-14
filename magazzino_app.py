@@ -1241,6 +1241,21 @@ class DialogElenco(ctk.CTkToplevel):
         self.on_modificato(self.msg_aggiunta.format(voce))
 
     def _elimina(self, voce):
+        marche = self.nome == "marche"
+        n = len(db.get_bobine(solo_attive=True, marca=voce) if marche
+                else db.get_bobine(solo_attive=True, materiale=voce))
+        if marche:
+            domanda = [tr(f'Eliminare la marca "{voce}" dall\'elenco?'),
+                       tr(f'Le eventuali bobine di marca "{voce}" verranno spostate in "Altre" nel filtro del magazzino.')]
+        else:
+            domanda = [tr(f'Eliminare il tipo "{voce}" dall\'elenco?'),
+                       tr(f'Le eventuali bobine di tipo "{voce}" verranno spostate in "Altri" nel filtro del magazzino.')]
+        if n:
+            domanda.append(tr(f"Bobine interessate in magazzino: {n}"))
+        domanda.append(tr("La marca scritta sulle bobine non cambia." if marche else
+                          "Il tipo scritto sulle bobine non cambia."))
+        if not messagebox.askyesno(self.title(), "\n\n".join(domanda), icon="warning", parent=self):
+            return
         try:
             if not db.elimina_voce_elenco(self.nome, voce):
                 return

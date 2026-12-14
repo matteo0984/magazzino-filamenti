@@ -339,6 +339,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _stato.update { it.copy(inventario = inventarioSalvato()) }
     }
 
+    /** Bobine in magazzino che nel filtro finiscono in "Altre"/"Altri" se si toglie [voce] dall'elenco. */
+    fun bobineConVoce(elenco: String, voce: String): Int {
+        val bobine = _stato.value.inventario?.bobine ?: return 0
+        return if (elenco == "marche") bobine.count { it.marca.trim().lowercase().startsWith(voce.trim().lowercase()) }
+        else bobine.count { it.materiale.trim().equals(voce.trim(), ignoreCase = true) }
+    }
+
     /** Inventario salvato sul telefono; aggiorna anche gli elenchi di marche e tipi dei menu. */
     private fun inventarioSalvato(): Inventario? = archivio.inventario().also { Elenchi.imposta(it) }
 
@@ -392,9 +399,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Aggiunge o toglie una marca (elenco = "marche") o un tipo ("materiali") dai menu. La modifica si vede
      * subito sul telefono; il PC la registra al prossimo controllo e la ripubblica per tutti.
-     * Restituisce il motivo per cui non si puo' fare, oppure null.
+     * Restituisce il motivo per cui non si puo' fare, oppure null; l'esito dell'invio arriva in [onEsito]
+     * (testo, true se riuscito), da mostrare nella finestra dell'elenco: un messaggio in fondo allo
+     * schermo resterebbe nascosto dietro la finestra.
      */
-    fun modificaElenco(elenco: String, voce: String, aggiungi: Boolean): String? {
+    fun modificaElenco(elenco: String, voce: String, aggiungi: Boolean, onEsito: (String, Boolean) -> Unit): String? {
         val v = if (aggiungi) Elenchi.pulisci(elenco, voce) else voce
         if (aggiungi) Elenchi.erroreNuovaVoce(elenco, v)?.let { return it }
         else if ((if (elenco == "marche") Elenchi.marche else Elenchi.materiali).size <= 1)
@@ -415,9 +424,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 modificaInventario { applicaOperazione(it, op) }
                 val etichetta = if (elenco == "marche") "Marca \"$v\" " + (if (aggiungi) "aggiunta all'elenco" else "tolta dall'elenco")
                 else "Tipo \"$v\" " + (if (aggiungi) "aggiunto all'elenco" else "tolto dall'elenco")
-                _stato.update { it.copy(messaggio = etichetta) }
+                onEsito(etichetta, true)
             } catch (e: Exception) {
-                _stato.update { it.copy(messaggio = "Modifica non inviata: ${e.message ?: e}") }
+                onEsito("Modifica non inviata: ${e.message ?: e}", false)
             }
         }
         return null

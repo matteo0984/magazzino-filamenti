@@ -926,11 +926,37 @@ fun SchermataImpostazioni(vm: AppViewModel) {
 @Composable
 private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit) {
     var nuova by remember { mutableStateOf("") }
-    var errore by remember { mutableStateOf<String?>(null) }
-    val voci = if (elenco == "marche") Elenchi.marche.sortedBy { it.lowercase() } else Elenchi.materiali
+    // esito dell'ultima modifica, mostrato qui dentro (true = riuscita): un messaggio in fondo allo
+    // schermo resterebbe nascosto dietro questa finestra
+    var esito by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var daEliminare by remember { mutableStateOf<String?>(null) }
+    val marche = elenco == "marche"
+    val voci = if (marche) Elenchi.marche.sortedBy { it.lowercase() } else Elenchi.materiali
+    fun modifica(voce: String, aggiungi: Boolean) {
+        esito = null
+        vm.modificaElenco(elenco, voce, aggiungi) { testo, ok -> esito = testo to ok }?.let { esito = it to false }
+    }
     fun aggiungi() {
-        errore = vm.modificaElenco(elenco, nuova, aggiungi = true)
-        if (errore == null) nuova = ""
+        modifica(nuova, aggiungi = true)
+        if (esito == null) nuova = ""
+    }
+    daEliminare?.let { v ->
+        val n = vm.bobineConVoce(elenco, v)
+        AlertDialog(
+            onDismissRequest = { daEliminare = null },
+            title = { Text(if (marche) "Eliminare la marca \"$v\" dall'elenco?" else "Eliminare il tipo \"$v\" dall'elenco?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (marche) "Le eventuali bobine di marca \"$v\" verranno spostate in \"Altre\" nel filtro del magazzino."
+                    else "Le eventuali bobine di tipo \"$v\" verranno spostate in \"Altri\" nel filtro del magazzino.")
+                    if (n > 0) Text("Bobine interessate in magazzino: $n", color = Arancione)
+                    Text(if (marche) "La marca scritta sulle bobine non cambia." else "Il tipo scritto sulle bobine non cambia.",
+                        color = TestoSecondario, fontSize = 13.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { modifica(v, aggiungi = false); daEliminare = null }) { Text("Elimina", color = Rosso) } },
+            dismissButton = { TextButton(onClick = { daEliminare = null }) { Text("Annulla") } },
+        )
     }
     AlertDialog(
         onDismissRequest = onChiudi,
@@ -940,17 +966,17 @@ private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit)
                 Text("Voci dei menu di Nuova bobina e dei filtri del magazzino. Le modifiche arrivano anche al PC.",
                     color = TestoSecondario, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)); errore = null },
+                    CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)); esito = null },
                         if (elenco == "marche") "Nuova marca" else "Nuovo tipo (es. PEEK)", Modifier.weight(1f))
                     Button(onClick = { aggiungi() }, colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Aggiungi") }
                 }
-                errore?.let { Text(it, color = Rosso, fontSize = 13.sp) }
+                esito?.let { (testo, ok) -> Text(testo, color = if (ok) Color(0xFF81C784) else Color(0xFFE57373), fontSize = 13.sp) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(voci, key = { it }) { v ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(6.dp)).background(Card2)
                             .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(v, Modifier.weight(1f), fontSize = 15.sp)
-                            TextButton(onClick = { errore = vm.modificaElenco(elenco, v, aggiungi = false) }) {
+                            TextButton(onClick = { daEliminare = v }) {
                                 Text("Elimina", color = Rosso)
                             }
                         }
