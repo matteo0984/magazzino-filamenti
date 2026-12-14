@@ -1173,7 +1173,8 @@ class DialogNuovaBobina(ctk.CTkToplevel):
 
 
 class DialogConferma(ctk.CTkToplevel):
-    """Richiesta di conferma nello stile del programma (scura, bordo arancione, senza barra del titolo):
+    """Richiesta di conferma nello stile del programma (scura, bordo grigio come le altre finestre,
+    senza barra del titolo):
     al posto della finestra di sistema bianca. Esc = Annulla, Invio = conferma; si sposta trascinando
     il titolo. Usare chiedi_conferma()."""
 
@@ -1183,8 +1184,11 @@ class DialogConferma(ctk.CTkToplevel):
         self.title(titolo)
         self.overrideredirect(True)
         self.transient(master)
-        corpo = ctk.CTkFrame(self, fg_color="#1E1E1E", corner_radius=0, border_width=2,
-                             border_color=COLORE_ACCENTO)
+        # angoli arrotondati e bordo grigio disegnati da Windows 11, come le altre finestre; se non
+        # si puo' (Windows 10) resta un bordo grigio disegnato qui
+        arrotondata = self._angoli_arrotondati()
+        corpo = ctk.CTkFrame(self, fg_color="#1E1E1E", corner_radius=0, border_width=0 if arrotondata else 1,
+                             border_color="#5A5A5A")
         corpo.pack(fill="both", expand=True)
         lbl = ctk.CTkLabel(corpo, text=titolo, font=ctk.CTkFont(size=16, weight="bold"),
                            text_color=COLORE_ACCENTO, anchor="w", cursor="fleur")
@@ -1225,6 +1229,22 @@ class DialogConferma(ctk.CTkToplevel):
             self.grab_set()
         except Exception:
             pass
+
+    def _angoli_arrotondati(self) -> bool:
+        """Chiede a Windows 11 (DWM) angoli arrotondati e bordo grigio anche senza barra del titolo."""
+        try:
+            import ctypes
+            self.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(self.winfo_id()) or self.winfo_id()
+            dwm = ctypes.windll.dwmapi
+            angoli = ctypes.c_int(2)                 # DWMWCP_ROUND
+            if dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(angoli), ctypes.sizeof(angoli)) != 0:
+                return False                         # DWMWA_WINDOW_CORNER_PREFERENCE: solo Windows 11
+            bordo = ctypes.c_uint(0x005A5A5A)         # COLORREF 0x00BBGGRR: grigio #5A5A5A
+            dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(bordo), ctypes.sizeof(bordo))  # DWMWA_BORDER_COLOR
+            return True
+        except Exception:
+            return False
 
     def _ok(self):
         self.risposta = True
