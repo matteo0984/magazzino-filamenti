@@ -1262,6 +1262,10 @@ def chiedi_conferma(master, titolo: str, domanda: str, righe: list, testo_ok: st
     d = DialogConferma(master, titolo, domanda, righe, testo_ok)
     master.wait_window(d)
     try:
+        # Windows non ridà da solo il focus alla finestra che l'ha aperta (la conferma non ha barra del
+        # titolo): senza questo, cliccando su un campo il cursore non compare
+        master.lift()
+        master.focus_force()
         master.grab_set()  # la finestra che l'ha aperta torna modale
     except Exception:
         pass
@@ -1334,7 +1338,24 @@ class DialogElenco(ctk.CTkToplevel):
             return
         self.ent.delete(0, "end")
         self._riempi()
+        self._avviso(self.msg_aggiunta.format(voce))
         self.on_modificato(self.msg_aggiunta.format(voce))
+
+    def _avviso(self, testo: str):
+        """Avviso che compare per un attimo sopra la finestra (es. 'Tipo "PEEK" aggiunto all'elenco')."""
+        if getattr(self, "_lbl_avviso", None) is not None:
+            self._lbl_avviso.destroy()
+            self.after_cancel(self._timer_avviso)
+        lbl = ctk.CTkLabel(self, text="✓  " + tr(testo), fg_color="#2E7D32", text_color="white", corner_radius=10,
+                           font=ctk.CTkFont(size=14, weight="bold"), wraplength=340)
+        lbl.place(relx=0.5, rely=0.5, anchor="center")
+        lbl.lift()
+        self._lbl_avviso = lbl
+
+        def togli():
+            lbl.destroy()
+            self._lbl_avviso = None
+        self._timer_avviso = self.after(1600, togli)
 
     def _elimina(self, voce):
         marche = self.nome == "marche"

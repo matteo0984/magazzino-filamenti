@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import it.magazzino.filamenti.AppViewModel
@@ -930,11 +931,15 @@ private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit)
     // schermo resterebbe nascosto dietro questa finestra
     var esito by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var daEliminare by remember { mutableStateOf<String?>(null) }
+    // "Tipo/Marca ... aggiunto all'elenco": compare per un attimo sopra la finestra
+    var avviso by remember { mutableStateOf<String?>(null) }
     val marche = elenco == "marche"
     val voci = if (marche) Elenchi.marche.sortedBy { it.lowercase() } else Elenchi.materiali
     fun modifica(voce: String, aggiungi: Boolean) {
         esito = null
-        vm.modificaElenco(elenco, voce, aggiungi) { testo, ok -> esito = testo to ok }?.let { esito = it to false }
+        vm.modificaElenco(elenco, voce, aggiungi) { testo, ok ->
+            if (ok && aggiungi) avviso = testo else esito = testo to ok
+        }?.let { esito = it to false }
     }
     fun aggiungi() {
         modifica(nuova, aggiungi = true)
@@ -969,6 +974,17 @@ private fun DialogElenco(vm: AppViewModel, elenco: String, onChiudi: () -> Unit)
                     CampoCompatto(nuova, { nuova = it.take(Elenchi.lunghezzaMax(elenco)).let { t -> if (marche) t else t.uppercase() }; esito = null },
                         if (elenco == "marche") "Nuova marca" else "Nuovo tipo (es. PEEK)", Modifier.weight(1f))
                     Button(onClick = { aggiungi() }, colors = ButtonDefaults.buttonColors(containerColor = Arancione)) { Text("Aggiungi") }
+                }
+                avviso?.let { testo ->
+                    LaunchedEffect(testo) { kotlinx.coroutines.delay(1600); avviso = null }
+                    Popup(alignment = Alignment.Center) {
+                        Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2E7D32))
+                            .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("✓", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(10.dp))
+                            Text(testo, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 esito?.let { (testo, ok) -> Text(testo, color = if (ok) Color(0xFF81C784) else Color(0xFFE57373), fontSize = 13.sp) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
