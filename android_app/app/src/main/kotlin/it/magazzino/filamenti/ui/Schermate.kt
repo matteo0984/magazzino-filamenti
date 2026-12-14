@@ -900,8 +900,8 @@ fun SchermataImpostazioni(vm: AppViewModel) {
         }, Modifier.fillMaxWidth())
         Spacer(Modifier.height(4.dp))
         Text("Elenchi", fontWeight = FontWeight.Bold)
-        OutlinedButton(onClick = { elencoAperto = "marche" }, Modifier.fillMaxWidth()) { Text("Aggiungi marca filamento ad elenco") }
         OutlinedButton(onClick = { elencoAperto = "materiali" }, Modifier.fillMaxWidth()) { Text("Aggiungi tipo filamento ad elenco") }
+        OutlinedButton(onClick = { elencoAperto = "marche" }, Modifier.fillMaxWidth()) { Text("Aggiungi marca filamento ad elenco") }
         Spacer(Modifier.height(4.dp))
         Text("Google Drive (stessi dati inseriti nel programma PC)", fontWeight = FontWeight.Bold)
         Campo("URL App web (…/exec)", url, { url = it })

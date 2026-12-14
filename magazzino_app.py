@@ -2518,8 +2518,8 @@ class MagazzinoApp(ctk.CTk):
         f.pack(fill="x", padx=8, pady=(6, 2))
         ctk.CTkLabel(f, text="Elenchi", font=ctk.CTkFont(size=14, weight="bold"),
                      text_color=COLORE_ACCENTO).pack(side="left", padx=10, pady=8)
-        for testo, nome in (("Aggiungi marca filamento ad elenco", "marche"),
-                            ("Aggiungi tipo filamento ad elenco", "materiali")):
+        for testo, nome in (("Aggiungi tipo filamento ad elenco", "materiali"),
+                            ("Aggiungi marca filamento ad elenco", "marche")):
             ctk.CTkButton(f, text=testo, fg_color=COLORE_CARD_2, hover_color="#444444",
                           command=lambda n=nome: DialogElenco(self, n, self._elenco_modificato)).pack(
                 side="left", padx=6, pady=8)
