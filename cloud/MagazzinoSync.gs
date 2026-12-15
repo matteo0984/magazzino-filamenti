@@ -16,7 +16,8 @@
  * I dati vengono salvati nella cartella "Magazzino Filamenti (sync)" del tuo Google Drive:
  *  - inventario.json        elenco bobine pubblicato dal PC
  *  - nuove/<id>.json        bobine registrate dal telefono, in attesa che il PC le importi
- *  - foto/<id>.jpg          foto dell'etichetta scattata dal telefono (cancellata quando la bobina e' esaurita)
+ *  - foto/<id>.jpg          foto dell'etichetta scattata dal telefono (cancellata quando la bobina e' esaurita;
+ *                           all'avvio il PC fa cancellare anche quelle che non appartengono a nessuna bobina)
  *  - esiti.json             numeri assegnati dal PC alle bobine importate (ultimi 200)
  *  - note/<bobina>.json     note scritte dal telefono, in attesa che il PC le registri
  *  - cambi_foto/<bobina>.json  foto cambiata o tolta dal telefono, in attesa che il PC la registri
@@ -76,6 +77,8 @@ function doPost(e) {
         return risposta_(leggiFoto_(dati.nome));
       case "elimina_foto":
         return risposta_(eliminaFoto_(dati.nomi || []));
+      case "pulisci_foto":
+        return risposta_(pulisciFoto_(dati.in_uso || []));
       case "salva_nota":
         return risposta_(salvaNota_(dati));
       case "leggi_note":
@@ -179,6 +182,29 @@ function eliminaFoto_(nomi) {
     eliminaFile_(foto, n);
     eliminate.push(n);
   });
+  return { ok: true, eliminate: eliminate };
+}
+
+// Foto rimaste su Drive senza bobina (per esempio dopo aver reinstallato da zero il programma PC).
+// Il PC manda le foto che usa; restano anche quelle di bobine e cambi foto ancora in attesa del PC
+// e quelle caricate nell'ultima ora. Le altre vanno nel cestino di Drive.
+function pulisciFoto_(inUso) {
+  var tieni = {};
+  inUso.forEach(function (n) { tieni[String(n)] = true; });
+  leggiNuove_().forEach(function (b) {
+    tieni[String(b.id_telefono || "").replace(/[^A-Za-z0-9_-]/g, "") + ".jpg"] = true;
+  });
+  leggiCartellaJson_("cambi_foto").forEach(function (c) { if (c.foto) tieni[String(c.foto)] = true; });
+  var limite = Date.now() - 60 * 60 * 1000;
+  var it = sottocartella_("foto").getFiles();
+  var eliminate = [];
+  while (it.hasNext()) {
+    var f = it.next();
+    var n = f.getName();
+    if (tieni[n] || f.getDateCreated().getTime() > limite) continue;
+    f.setTrashed(true);
+    eliminate.push(n);
+  }
   return { ok: true, eliminate: eliminate };
 }
 

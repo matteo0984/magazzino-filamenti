@@ -49,6 +49,11 @@ libero: scrivilo col pennarello sulla flangia della bobina. Il colore si sceglie
 - **Elimina:** dopo una conferma cancella la bobina, le note e la foto (dal PC subito, da Google Drive alla
   sincronizzazione successiva). Il numero torna libero; lo storico dei consumi resta.
 
+**Foto senza bobina su Drive.** A ogni avvio il programma sposta nel cestino di Google Drive le foto della cartella
+`foto` che non appartengono a nessuna bobina, per esempio dopo aver reinstallato il programma da zero. Restano
+sempre le foto delle bobine, comprese quelle esaurite, quelle ancora in arrivo dal telefono e quelle caricate
+nell'ultima ora. Dal cestino di Drive si possono recuperare per 30 giorni. Serve lo script della versione 1.5.11.
+
 **Chiusura e avvio automatico.**
 - La X della finestra nasconde il programma vicino all'orologio. Per chiuderlo davvero, fai clic destro
   sull'icona arancione e scegli **Esci definitivamente**.
@@ -236,6 +241,10 @@ L'URL resta lo stesso.
 > **Aggiorni da una versione precedente alla 1.5?** Incolla di nuovo il nuovo `MagazzinoSync.gs` (rimettendo il tuo
 > CODICE_SEGRETO) e pubblica una **Nuova versione** come descritto sopra. Senza questo passaggio Elimina, Ricalibra
 > ed Essiccata oggi dal telefono non arrivano al PC. Solo salvare non basta.
+
+> **Aggiorni da una versione precedente alla 1.5.11?** Ripeti lo stesso passaggio: lo script nuovo serve per
+> cancellare da Drive le foto che non appartengono a nessuna bobina. Senza, il programma funziona come prima e nella
+> riga della sincronizzazione ricorda di aggiornare lo script.
 
 ---
 

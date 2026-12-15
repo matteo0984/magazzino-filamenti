@@ -48,6 +48,11 @@ spectrum or HEX code).
 - **Delete:** after a confirmation it deletes the spool, its notes and photo (from the PC immediately, from Google
   Drive at the next sync). The number becomes free again; the usage history is kept.
 
+**Photos without a spool on Drive.** At every start the program moves to the Google Drive trash the photos in the
+`foto` folder that don't belong to any spool, for example after reinstalling the program from scratch. The photos
+of your spools (finished ones included), those still arriving from the phone and those uploaded in the last hour
+are always kept. They can be restored from the Drive trash for 30 days. This needs the version 1.5.11 script.
+
 **Closing and automatic start.**
 - The window's X hides the program next to the clock. To really close it, right-click the orange icon and choose
   **Quit**.
@@ -226,6 +231,10 @@ The URL stays the same.
 > **Updating from a version before 1.5?** Paste the new `MagazzinoSync.gs` again (putting back your
 > CODICE_SEGRETO) and publish a **New version** as described above. Without this step, Delete, Recalibrate and
 > Dried today from the phone don't reach the PC. Just saving is not enough.
+
+> **Updating from a version before 1.5.11?** Repeat the same step: the new script is needed to delete from Drive
+> the photos that don't belong to any spool. Without it the program works as before and the sync line reminds you
+> to update the script.
 
 ---
 

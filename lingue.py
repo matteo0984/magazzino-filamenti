@@ -533,6 +533,10 @@ TRADUZIONI: dict[str, tuple[str, str, str, str]] = {
         "Réponse non valide : vérifiez que l'app web est publiée avec l'accès « Tout le monde »",
         "Ungültige Antwort: prüfen, ob die Web-App mit Zugriff „Jeder“ veröffentlicht ist"),
     "Errore sconosciuto dallo script": ("Unknown error from the script", "Error desconocido del script", "Erreur inconnue du script", "Unbekannter Fehler vom Skript"),
+    "Foto senza bobina eliminate da Google Drive: {}": ("Photos without a spool deleted from Google Drive: {}",
+                                                        "Fotos sin bobina eliminadas de Google Drive: {}",
+                                                        "Photos sans bobine supprimées de Google Drive : {}",
+                                                        "Fotos ohne Spule aus Google Drive gelöscht: {}"),
     "Bobina dal telefono importata: #{} {}": ("Spool from the phone imported: #{} {}", "Bobina del teléfono importada: #{} {}",
                                               "Bobine du téléphone importée : #{} {}", "Spule vom Telefon importiert: #{} {}"),
     "Bobina dal telefono importata: #{} {} (il #{} era occupato: scrivi #{} sulla flangia)": (

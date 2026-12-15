@@ -628,6 +628,12 @@ def elimina_foto_locale(nome: str) -> None:
             pass
 
 
+def get_foto_in_uso() -> list:
+    """Nomi delle foto collegate a una bobina (anche esaurita): su Drive non vanno cancellate."""
+    with connessione() as conn:
+        return [r["foto"] for r in conn.execute("SELECT DISTINCT foto FROM bobine WHERE foto IS NOT NULL AND foto != ''")]
+
+
 def pulisci_foto_locali() -> int:
     """Cancella le copie locali di foto che non appartengono piu' a nessuna bobina attiva."""
     if not os.path.isdir(CARTELLA_FOTO):

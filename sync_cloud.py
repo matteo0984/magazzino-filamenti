@@ -211,6 +211,7 @@ class SincroniaCloud(threading.Thread):
         self._ultima_pubblicazione = 0.0
         self.stato = "Non configurata"
         self.script_da_aggiornare = False
+        self._foto_orfane_controllate = False   # una volta per avvio del programma
 
     def ferma(self):
         self.stop_event.set()
@@ -248,6 +249,8 @@ class SincroniaCloud(threading.Thread):
         foto = self._importa_cambi_foto(url, token)
         operazioni = self._importa_operazioni(url, token)
         self._elimina_foto(url, token)
+        if not self._foto_orfane_controllate:
+            self._pulisci_foto_orfane(url, token)
         self._pubblica_inventario(url, token, forza=importate > 0 or note > 0 or foto > 0 or operazioni > 0)
         testo = f"OK — ultimo controllo {datetime.now().strftime('%H:%M:%S')}"
         if self.script_da_aggiornare:
@@ -373,6 +376,25 @@ class SincroniaCloud(threading.Thread):
         chiama(url, token, "conferma_operazioni", id=fatte)
         self.coda.put(("db_changed",))
         return len(fatte)
+
+    def _pulisci_foto_orfane(self, url, token):
+        """All'avvio: fa cancellare da Drive le foto che non appartengono a nessuna bobina (rimaste, per
+        esempio, dopo aver reinstallato il programma da zero). Lo script tiene comunque quelle ancora in
+        attesa del PC e quelle caricate nell'ultima ora; le altre finiscono nel cestino di Drive."""
+        try:
+            r = chiama(url, token, "pulisci_foto", in_uso=db.get_foto_in_uso())
+        except ErroreCloud as e:
+            if _azione_mancante(e):
+                self.script_da_aggiornare = True
+                self._foto_orfane_controllate = True
+                return
+            raise
+        self._foto_orfane_controllate = True
+        eliminate = r.get("eliminate") or []
+        if eliminate:
+            msg = f"Foto senza bobina eliminate da Google Drive: {len(eliminate)}"
+            log.info("%s (%s)", msg, ", ".join(eliminate))
+            self.coda.put(("log", msg))
 
     def _elimina_foto(self, url, token):
         """Cancella da Drive le foto delle bobine esaurite."""
