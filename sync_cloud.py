@@ -339,7 +339,7 @@ class SincroniaCloud(threading.Thread):
             nuova = str(c.get("foto") or "")
             if db.sostituisci_foto(bid, nuova):
                 b = db.get_bobina(bid)
-                azione = "cambiata" if nuova else "tolta"
+                azione = "aggiornata" if nuova else "tolta"
                 msg = f"Foto della bobina #{b['numero_bobina']:02d} {azione} dal telefono"
                 log.info(msg)
                 self.coda.put(("log", msg))

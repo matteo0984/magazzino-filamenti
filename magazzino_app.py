@@ -265,6 +265,16 @@ class _FileNonDisponibile(Exception):
     """Il file in stampa non e' ancora scaricabile (PrusaLink risponde 404 durante la stampa)."""
 
 
+# Stato della stampante come si vede a schermo (i codici interni restano in inglese)
+NOMI_STATO = {"IDLE": "PRONTA", "PRINTING": "IN STAMPA", "PAUSED": "IN PAUSA", "FINISHED": "FINITA",
+              "STOPPED": "INTERROTTA", "ERROR": "ERRORE", "BUSY": "OCCUPATA", "OFFLINE": "OFFLINE",
+              "AUTH ERROR": "ACCESSO NEGATO", "NON CONFIGURATA": "NON CONFIGURATA"}
+
+
+def nome_stato(stato: str) -> str:
+    return NOMI_STATO.get(stato, stato)
+
+
 def _stato_vuoto(errore: str = "") -> dict:
     return {"online": False, "stato": "OFFLINE", "nome_file": "", "progress": 0.0,
             "grammi_file": None, "job_id": None, "errore": errore}
@@ -640,7 +650,7 @@ class Monitor(threading.Thread):
             db.segna_job_registrato(st["id"], ref)
             return
         self.log(f"[{st['nome']}] Trovata stampa conclusa mentre l'app era chiusa: {s['nome_file']} "
-                 f"({s['stato']}, {s['progress'] * 100:.0f}%)")
+                 f"({nome_stato(s['stato'])}, {s['progress'] * 100:.0f}%)")
         job = self._nuovo_job(st, s, recupero=True)
         if s["stato"] == "FINISHED":
             job["max_progress"] = 1.0
@@ -1700,12 +1710,12 @@ class DialogStampante(ctk.CTkToplevel):
                 self.after(200, self._attendi_test)
             return
         if s["online"] and s["stato"] != "AUTH ERROR":
-            testo = f"Connessione OK — stato: {s['stato']}"
+            testo = f"Connessione OK — stato: {nome_stato(s['stato'])}"
             if s.get("nome_file"):
                 testo += f" — file: {s['nome_file']}"
             self.lbl_test.configure(text=testo, text_color="#66BB6A")
         else:
-            self.lbl_test.configure(text=f"Connessione fallita: {s.get('errore') or s['stato']}",
+            self.lbl_test.configure(text=f"Connessione fallita: {s.get('errore') or nome_stato(s['stato'])}",
                                     text_color="#E57373")
 
 
@@ -1977,7 +1987,7 @@ class CardStampante(ctk.CTkFrame):
             self.lbl_online.configure(text="● ONLINE", text_color="#43A047")
         else:
             self.lbl_online.configure(text="● OFFLINE", text_color=COLORE_KO)
-        self.lbl_stato.configure(text=f"Stato: {s['stato']}")
+        self.lbl_stato.configure(text=f"Stato: {nome_stato(s['stato'])}")
         testo_file = f"File: {s['nome_file'] or '—'}"
         p = min(1.0, max(0.0, float(s.get("progress") or 0.0)))
         attivo = s["stato"] in STATI_STAMPA or s["stato"] in ("FINISHED", "STOPPED")
@@ -2065,7 +2075,7 @@ class MagazzinoApp(ctk.CTk):
             pystray.MenuItem(tr("Apri Magazzino"), lambda *_: self.coda.put(("show",)), default=True),
             pystray.MenuItem(tr("Esci definitivamente"), lambda *_: self.coda.put(("quit",))),
         )
-        self.tray = pystray.Icon("magazzino_filamenti", crea_icona(), "Magazzino Filamenti", menu)
+        self.tray = pystray.Icon("magazzino_filamenti", crea_icona(), tr("Magazzino Filamenti"), menu)
         threading.Thread(target=self.tray.run, name="Tray", daemon=True).start()
 
     def mostra(self):

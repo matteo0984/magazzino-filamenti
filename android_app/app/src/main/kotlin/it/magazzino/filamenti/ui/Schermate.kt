@@ -199,7 +199,7 @@ fun SchermataMagazzino(vm: AppViewModel) {
                 }
                 val nAttesa = stato.inviate.count { it.numeroAssegnato == null }
                 Box(Modifier.clip(CircleShape).clickable { mostraInviate = true }.padding(6.dp), contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.drawable.ic_inviate), "Inviate dal telefono", Modifier.size(34.dp), contentScale = ContentScale.Fit)
+                    Image(painterResource(R.drawable.ic_inviate), t("Inviate dal telefono"), Modifier.size(34.dp), contentScale = ContentScale.Fit)
                     if (nAttesa > 0) Box(Modifier.align(Alignment.TopEnd).size(16.dp).clip(CircleShape).background(Arancione),
                         contentAlignment = Alignment.Center) { Text("$nAttesa", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold) }
                 }
@@ -346,11 +346,11 @@ private fun DialogInviate(vm: AppViewModel, inviate: List<it.magazzino.filamenti
                 items(inviate.reversed()) {
                     val quando = it.inviata.replace("T", " ").take(16)
                     if (it.numeroAssegnato == null) {
-                        Text("⏳ #%02d %s\n     in attesa del PC — %s".format(it.numeroProposto, it.descrizione, quando), fontSize = 13.sp)
+                        Text("⏳ #%02d %s\n     %s — %s".format(it.numeroProposto, it.descrizione, t("in attesa del PC"), quando), fontSize = 13.sp)
                     } else {
                         val cambiato = it.numeroAssegnato != it.numeroProposto
                         Text("✅ #%02d %s%s\n     %s".format(it.numeroAssegnato, it.descrizione,
-                            if (cambiato) "\n     numero cambiato: scrivi #%02d sulla flangia".format(it.numeroAssegnato) else "", quando),
+                            if (cambiato) "\n     " + t("numero cambiato: scrivi #%02d sulla flangia".format(it.numeroAssegnato)) else "", quando),
                             fontSize = 13.sp, color = if (cambiato) Color(0xFFFFB74D) else Color.Unspecified)
                     }
                 }
@@ -478,7 +478,7 @@ private fun DialogDettagli(vm: AppViewModel, b: Bobina, onChiudi: () -> Unit) {
                         }
                         StatoFoto.Assente -> Text("Nessuna foto per questa bobina", Modifier.padding(16.dp), color = TestoSecondario)
                         is StatoFoto.Errore -> Text("Foto non disponibile: ${f.messaggio}", Modifier.padding(16.dp), color = Color(0xFFE57373))
-                        is StatoFoto.Pronta -> Image(f.bitmap.asImageBitmap(), "Foto della bobina",
+                        is StatoFoto.Pronta -> Image(f.bitmap.asImageBitmap(), t("Foto della bobina"),
                             Modifier.fillMaxWidth().heightIn(max = 360.dp).clickable { fotoIngrandita = true },
                             contentScale = ContentScale.Fit)
                     }
@@ -562,7 +562,7 @@ private fun FotoAPienoSchermo(bitmap: android.graphics.Bitmap, onChiudi: () -> U
                     spost = limita(spost + pan, s)
                 }
             }) {
-            Image(bitmap.asImageBitmap(), "Foto della bobina",
+            Image(bitmap.asImageBitmap(), t("Foto della bobina"),
                 Modifier.fillMaxSize().graphicsLayer {
                     scaleX = scala; scaleY = scala; translationX = spost.x; translationY = spost.y
                 }, contentScale = ContentScale.Fit)

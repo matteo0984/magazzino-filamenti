@@ -18,6 +18,7 @@ import customtkinter as ctk
 from PIL import Image, ImageChops
 
 import database as db
+from lingue import tr
 
 
 def _freccia_menu_a_linea():
@@ -559,7 +560,7 @@ class PannelloStampaRilevata(ctk.CTkFrame):
     def _costruisci(self, posizione):
         p = self.stampa
         pad = {"padx": 20}
-        titolo = "Stampa rilevata" + (f"  ({posizione})" if posizione else "")
+        titolo = tr("Stampa rilevata") + (f"  ({tr(posizione)})" if posizione else "")
         ctk.CTkLabel(self, text=titolo, font=ctk.CTkFont(size=20, weight="bold"),
                      text_color=COLORE_ACCENTO).pack(pady=(18, 2), **pad)
         ctk.CTkLabel(self, text="Seleziona la bobina con la quale e' stata effettuata la stampa",
@@ -574,7 +575,7 @@ class PannelloStampaRilevata(ctk.CTkFrame):
                      font=ctk.CTkFont(size=13)).pack(anchor="w", padx=14)
         esito = p.get("esito") or ""
         colore_esito = "#66BB6A" if esito == "COMPLETATA" else "#FFA726"
-        ctk.CTkLabel(card, text=f"{esito}  {float(p.get('percentuale') or 0):.0f}%", text_color=colore_esito,
+        ctk.CTkLabel(card, text=f"{tr(esito)}  {float(p.get('percentuale') or 0):.0f}%", text_color=colore_esito,
                      font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14, pady=(2, 0))
         riga_g = ctk.CTkFrame(card, fg_color="transparent")
         riga_g.pack(pady=(6, 12))

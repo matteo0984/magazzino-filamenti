@@ -60,6 +60,9 @@ TRADUZIONI: dict[str, tuple[str, str, str, str]] = {
     "Togli": ("Remove", "Quitar", "Retirer", "Entfernen"),
 
     # ---------------------------------------------------------------- lingua
+    "Tocca la foto per ingrandirla": ("Tap the photo to enlarge it", "Toca la foto para ampliarla", "Touchez la photo pour l'agrandir", "Foto antippen zum Vergrößern"),
+    "Due dita per ingrandire · doppio tocco per zoom": ("Pinch to zoom · double-tap to zoom", "Pellizca para ampliar · doble toque para zoom",
+                                                          "Pincez pour agrandir · double toucher pour zoomer", "Mit zwei Fingern vergrößern · Doppeltippen zum Zoomen"),
     "La lingua cambia al prossimo avvio del programma. Riavviarlo adesso?": (
         "The language changes the next time the program starts. Restart it now?",
         "El idioma cambia la próxima vez que se inicie el programa. ¿Reiniciarlo ahora?",
@@ -640,6 +643,27 @@ TRADUZIONI: dict[str, tuple[str, str, str, str]] = {
         "La bobine #{} passerait {} g sous zéro : vérifiez la bobine choisie", "Spule #{} ginge {} g unter null: gewählte Spule prüfen"),
     "Conferma stampa - Magazzino Filamenti": ("Confirm print - Filament Inventory", "Confirmar impresión - Almacén de Filamentos",
                                               "Confirmer l'impression - Stock de Filaments", "Druck bestätigen - Filamentlager"),
+    "1 di {}": ("1 of {}", "1 de {}", "1 sur {}", "1 von {}"),
+    "PRONTA": ("READY", "LISTA", "PRÊTE", "BEREIT"),
+    "IN STAMPA": ("PRINTING", "IMPRIMIENDO", "EN IMPRESSION", "DRUCKT"),
+    "IN PAUSA": ("PAUSED", "EN PAUSA", "EN PAUSE", "PAUSIERT"),
+    "FINITA": ("FINISHED", "TERMINADA", "TERMINÉE", "FERTIG"),
+    "ERRORE": ("ERROR", "ERROR", "ERREUR", "FEHLER"),
+    "OCCUPATA": ("BUSY", "OCUPADA", "OCCUPÉE", "BESCHÄFTIGT"),
+    "ACCESSO NEGATO": ("ACCESS DENIED", "ACCESO DENEGADO", "ACCÈS REFUSÉ", "ZUGRIFF VERWEIGERT"),
+    "[{}] Recuperata stampa fatta ad app chiusa ({}): {} — {} {}%, scalati {} g dalla bobina #{}": (
+        "[{}] Recovered print made while the app was closed ({}): {} — {} {}%, {} g deducted from spool #{}",
+        "[{}] Recuperada impresión hecha con la app cerrada ({}): {} — {} {}%, descontados {} g de la bobina #{}",
+        "[{}] Impression récupérée faite pendant que l'app était fermée ({}) : {} — {} {} %, {} g déduits de la bobine #{}",
+        "[{}] Druck bei geschlossener App wiederhergestellt ({}): {} — {} {}%, {} g von Spule #{} abgezogen"),
+    "[{}] Recuperata stampa fatta ad app chiusa ({}): {} — {} {}%, {} g, nessuna bobina associata": (
+        "[{}] Recovered print made while the app was closed ({}): {} — {} {}%, {} g, no spool linked",
+        "[{}] Recuperada impresión hecha con la app cerrada ({}): {} — {} {}%, {} g, ninguna bobina asociada",
+        "[{}] Impression récupérée faite pendant que l'app était fermée ({}) : {} — {} {} %, {} g, aucune bobine associée",
+        "[{}] Druck bei geschlossener App wiederhergestellt ({}): {} — {} {}%, {} g, keine Spule verknüpft"),
+    "in attesa del PC": ("waiting for the PC", "esperando al PC", "en attente du PC", "wartet auf den PC"),
+    "es. {}": ("e.g. {}", "p. ej. {}", "ex. {}", "z. B. {}"),
+    "Foto della bobina": ("Spool photo", "Foto de la bobina", "Photo de la bobine", "Spulenfoto"),
     "{} di {}": ("{} of {}", "{} de {}", "{} sur {}", "{} von {}"),
 
     # ---------------------------------------------------------------- app Android
